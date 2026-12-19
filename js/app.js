@@ -53,7 +53,7 @@
     $('diffVal').textContent = $('maxDiff').value; $('asphVal').textContent = $('maxAsphalt').value;
     $('diffHint').textContent = DIFF_HINT[+$('maxDiff').value];
     $('go').disabled = !S.start;
-    document.querySelectorAll('#poiChips .chip').forEach(c => c.classList.toggle('on', S.poiCats.has(c.dataset.c)));
+    document.querySelectorAll('#poiChips .chip, #poiChips2 .chip').forEach(c => c.classList.toggle('on', S.poiCats.has(c.dataset.c)));
     $('paceSpeed').classList.toggle('hidden', S.pace !== 'speed');
     $('pacePower').classList.toggle('hidden', S.pace !== 'power');
     $('speedRoad').classList.toggle('hidden', S.mode !== 'road');
@@ -90,6 +90,12 @@
     map.addLayer({ id: 'alts', type: 'line', source: 'alts', paint: { 'line-color': '#7a8794', 'line-width': 3, 'line-opacity': 0.6 }, layout: { 'line-cap': 'round' } });
     map.addLayer({ id: 'route-case', type: 'line', source: 'route', paint: { 'line-color': '#fff', 'line-width': 8 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
     map.addLayer({ id: 'route', type: 'line', source: 'route', paint: { 'line-color': ['get', 'c'], 'line-width': 5 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+    // Fahrtrichtung: Pfeile entlang der Route (Bild nach rechts = Linienrichtung)
+    const ac = document.createElement('canvas'); ac.width = ac.height = 48; const g = ac.getContext('2d');
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    [['rgba(28,37,48,.9)', 11], ['#fff', 5.5]].forEach(([col, w]) => { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(16, 11); g.lineTo(31, 24); g.lineTo(16, 37); g.stroke(); });
+    map.addImage('route-arrow', g.getImageData(0, 0, 48, 48), { pixelRatio: 1.6 });
+    map.addLayer({ id: 'route-arrows', type: 'symbol', source: 'route', layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': 'route-arrow', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false } });
     ready = true;
     if (S.start) setStart(S.start, true);
     if (S.variants.length) draw();
@@ -529,11 +535,15 @@
   function clearPois() { S.poiMarkers.forEach(m => m.remove()); S.poiMarkers = []; }
   async function loadPois() {
     clearPois(); $('poiInfo').textContent = '';
+    $('poiToggle').textContent = S.poiHidden ? '👁 POIs einblenden' : '🙈 POIs ausblenden';
+    if (S.poiHidden) { $('poiInfo').textContent = 'POIs ausgeblendet'; return; }
     const v = S.variants[S.sel], cats = [...S.poiCats]; if (!cats.length) return;
     try {
-      if (!v.pois || v.poiKey !== cats.join()) { $('poiInfo').textContent = 'Suche POIs …'; v.pois = await pois.fetchPois(v.route.coords, v.route.cum, cats); v.poiKey = cats.join(); }
+      const have = v.poiKey ? v.poiKey.split(',') : [];
+      if (!v.pois || !cats.every(c => have.includes(c))) { $('poiInfo').textContent = 'Suche POIs …'; v.pois = await pois.fetchPois(v.route.coords, v.route.cum, cats); v.poiKey = cats.join(); }
       if (S.variants[S.sel] !== v) return;
-      v.pois.forEach(p => {
+      const shown = v.pois.filter(p => cats.includes(p.cat));
+      shown.forEach(p => {
         const el = document.createElement('div'); el.className = 'poi'; el.textContent = pois.CATS[p.cat].emoji;
         const box = document.createElement('div'); box.className = 'pop';
         const t = document.createElement('b'); t.textContent = `${pois.CATS[p.cat].emoji} ${p.name || pois.CATS[p.cat].label}`;
@@ -544,10 +554,10 @@
         box.append(btns([['➕ Zur Route hinzufügen', () => { pop.remove(); addPoint([p.lon, p.lat]); }, true]]));
         S.poiMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).setPopup(pop).addTo(map));
       });
-      const cnt = c => v.pois.filter(p => p.cat === c).length, lines = [];
+      const cnt = c => shown.filter(p => p.cat === c).length, lines = [];
       cats.forEach(c => lines.push(`${pois.CATS[c].emoji} ${cnt(c)}`));
       const supply = cats.filter(c => ['water', 'shop', 'cafe', 'fuel'].includes(c));
-      if (supply.length) { const g = pois.longestGap(v.pois, v.route.lengthKm, supply); lines.push(`längste Strecke ohne ${supply.map(c => pois.CATS[c].label).join('/')}: ${g.km.toFixed(0)} km (km ${g.from.toFixed(0)}–${g.to.toFixed(0)})`); }
+      if (supply.length) { const g = pois.longestGap(shown, v.route.lengthKm, supply); lines.push(`längste Strecke ohne ${supply.map(c => pois.CATS[c].label).join('/')}: ${g.km.toFixed(0)} km (km ${g.from.toFixed(0)}–${g.to.toFixed(0)})`); }
       if (v.pois.source === 'overpass') lines.push('(Quelle: Overpass – eigene POI-Daten auf dem Server noch nicht fertig)');
       $('poiInfo').textContent = lines.join(' · ');
     } catch (e) { $('poiInfo').textContent = 'POIs gerade nicht verfügbar (' + e.message + '). Die eigenen POI-Daten werden auf dem Server noch erstellt.'; }
@@ -556,7 +566,9 @@
     const el = document.createElement('span'); el.className = 'chip'; el.dataset.c = k; el.textContent = `${c.emoji} ${c.label}`;
     el.onclick = () => { S.poiCats.has(k) ? S.poiCats.delete(k) : S.poiCats.add(k); sync(); save(); if (S.variants.length) loadPois(); };
     $('poiChips').appendChild(el);
+    const el2 = el.cloneNode(true); el2.onclick = el.onclick; $('poiChips2').appendChild(el2);
   });
+  $('poiToggle').onclick = () => { S.poiHidden = !S.poiHidden; $('poiChips2').classList.toggle('dim', S.poiHidden); if (S.variants.length) loadPois(); };
 
   // ---------- GPX ----------
   $('gpx').onclick = () => {

@@ -92,3 +92,7 @@ label.check{font-weight:400;display:flex;gap:6px;align-items:center;margin:8px 0
 .via{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #1c2530;cursor:grab;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .via.ghost{border-color:var(--acc);pointer-events:none}
 .mark{font-size:22px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))}
+.poibar{margin-top:8px;align-items:flex-start;gap:10px}
+.poibar>button{flex:none;padding:4px 9px;font-size:12px}
+#poiChips2 .chip{padding:3px 8px;font-size:12px}
+#poiChips2.dim{opacity:.4;pointer-events:none}
