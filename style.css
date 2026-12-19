@@ -73,3 +73,16 @@ label.check{font-weight:400;display:flex;gap:6px;align-items:center;margin:8px 0
 #reverseBox{margin:6px 0}
 #reverseBox button{border-color:var(--acc)}
 #weatherLine.warn{color:#d62828}
+
+/* Popups: eigene Farben, damit sie im Dark Mode lesbar sind */
+.maplibregl-popup-content{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:10px 26px 10px 12px;font-size:13px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.3);max-width:260px}
+.maplibregl-popup-close-button{color:var(--mute);font-size:18px;padding:0 6px;border:0;background:none}
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,.maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,.maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip{border-top-color:var(--bg)}
+.maplibregl-popup-anchor-top .maplibregl-popup-tip,.maplibregl-popup-anchor-top-left .maplibregl-popup-tip,.maplibregl-popup-anchor-top-right .maplibregl-popup-tip{border-bottom-color:var(--bg)}
+.maplibregl-popup-anchor-left .maplibregl-popup-tip{border-right-color:var(--bg)}
+.maplibregl-popup-anchor-right .maplibregl-popup-tip{border-left-color:var(--bg)}
+.pop b{display:block;font-size:14px;margin-bottom:2px}
+.pop .sub{color:var(--mute);font-size:12px}
+.pop .btns{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+.pop .btns button{padding:6px 8px;font-size:13px;text-align:left}
+.pop .btns button.main{background:var(--acc);border-color:var(--acc);color:#fff}

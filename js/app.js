@@ -415,8 +415,12 @@
       if (S.variants[S.sel] !== v) return;
       v.pois.forEach(p => {
         const el = document.createElement('div'); el.className = 'poi'; el.textContent = pois.CATS[p.cat].emoji;
-        const oh = p.tags && p.tags.opening_hours ? ` · ${p.tags.opening_hours}` : '';
-        const pop = new maplibregl.Popup({ offset: 14 }).setDOMContent(Object.assign(document.createElement('div'), { textContent: `${pois.CATS[p.cat].label}: ${p.name} · km ${p.km.toFixed(1)} · ${p.offM} m abseits${oh}` }));
+        const box = document.createElement('div'); box.className = 'pop';
+        const t = document.createElement('b'); t.textContent = `${pois.CATS[p.cat].emoji} ${p.name || pois.CATS[p.cat].label}`;
+        const sub = document.createElement('div'); sub.className = 'sub'; sub.textContent = `${pois.CATS[p.cat].label} · bei km ${p.km.toFixed(1)} · ${p.offM} m abseits`;
+        box.append(t, sub);
+        if (p.tags && p.tags.opening_hours) { const oh = document.createElement('div'); oh.textContent = '🕒 ' + p.tags.opening_hours; box.append(oh); }
+        const pop = new maplibregl.Popup({ offset: 14 }).setDOMContent(box);
         S.poiMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).setPopup(pop).addTo(map));
       });
       const cnt = c => v.pois.filter(p => p.cat === c).length, lines = [];
