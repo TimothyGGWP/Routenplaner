@@ -17,7 +17,7 @@
   setUrl();
 
   // ---------- Einstellungen speichern ----------
-  const FIELDS = ['km', 'hh', 'mm', 'bearing', 'traffic', 'sidepathRoad', 'maxDiff', 'maxAsphalt', 'sidepathGravel', 'speedRoad', 'speedGravel', 'watts', 'riderKg', 'bikeKg', 'position'];
+  const FIELDS = ['km', 'hh', 'mm', 'bearing', 'traffic', 'sidepathRoad', 'maxDiff', 'maxAsphalt', 'sidepathGravel', 'speedRoad', 'speedGravel', 'watts', 'riderKg', 'bikeKg'];
   function save() {
     try {
       const o = { mode: S.mode, pace: S.pace, goal: S.goal, terrain: S.terrain, poi: [...S.poiCats], start: S.start, wx: $('useWeather').checked, f: {} };
@@ -65,7 +65,7 @@
   function getRider(mode) {
     mode = mode || S.mode;
     const num = (id, d) => (+$(id).value > 0 ? +$(id).value : d);
-    const base = { riderKg: num('riderKg', 75), bikeKg: num('bikeKg', 9), pos: $('position').value || 'hoods' };
+    const base = { riderKg: num('riderKg', 75), bikeKg: num('bikeKg', 9) };
     return S.pace === 'power'
       ? Object.assign({ kind: 'power', watts: num('watts', 180) }, base)
       : Object.assign({ kind: 'speed', kmh: num(mode === 'road' ? 'speedRoad' : 'speedGravel', 25) }, base);
@@ -154,8 +154,53 @@
     const v = $('startTime').value, d = v ? new Date(v) : null;
     if (d && d.getTime() > Date.now() - 3600e3) return;
     const n = new Date(); n.setMinutes(0, 0, 0); n.setHours(n.getHours() + 1); $('startTime').value = localInput(n);
+    if ($('daySeg')) renderStartPicker();
   }
   const startUnix = () => Math.floor(new Date($('startTime').value || Date.now()).getTime() / 1000);
+
+  // Startzeit-Auswahl: Tag-Knöpfe (heute + 6 Tage, Kalender für später) und Uhrzeit-Regler in 15-min-Schritten
+  const WD = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'], WDL = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  const MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const dayStart = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+  const isoDay = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const getStart = () => new Date($('startTime').value || Date.now());
+  function setStartTime(d) {
+    $('startTime').value = localInput(d);
+    renderStartPicker(); save(); recalcSoon();
+  }
+  function renderStartPicker() {
+    const d = getStart(), today = dayStart(new Date()), diff = Math.round((dayStart(d) - today) / 864e5);
+    let html = '';
+    for (let i = 0; i < 7; i++) {
+      const x = new Date(today); x.setDate(today.getDate() + i);
+      const top = i === 0 ? 'heute' : i === 1 ? 'morgen' : WD[x.getDay()];
+      html += `<button type="button" data-d="${i}" class="${i === diff ? 'on' : ''}">${top}<b>${x.getDate()}.</b></button>`;
+    }
+    const later = diff < 0 || diff > 6;
+    html += `<button type="button" class="cal${later ? ' on' : ''}${later && diff > 15 ? ' nowx' : ''}" title="anderes Datum">${later ? WD[d.getDay()] + '<b>' + d.getDate() + '.</b>' : '📅<b>…</b>'}<input type="date" id="startDate" min="${isoDay(today)}" value="${isoDay(d)}"></button>`;
+    $('daySeg').innerHTML = html;
+    const min = d.getHours() * 60 + d.getMinutes();
+    $('timeRange').value = min; $('timeVal').textContent = pad(d.getHours()) + ':' + pad(d.getMinutes());
+    $('startSummary').textContent = `${WDL[d.getDay()]}, ${d.getDate()}. ${MON[d.getMonth()]}, ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr` + (diff > 15 ? ' – noch keine Wettervorhersage' : '');
+  }
+  function setMinutes(m) { const d = getStart(); m = Math.max(0, Math.min(1439, m)); d.setHours(Math.floor(m / 60), m % 60, 0, 0); setStartTime(d); }
+  $('daySeg').addEventListener('click', e => {
+    const b = e.target.closest('button[data-d]'); if (!b) return;
+    const d = getStart(), t = new Date(); t.setDate(t.getDate() + +b.dataset.d); d.setFullYear(t.getFullYear(), t.getMonth(), t.getDate()); setStartTime(d);
+  });
+  $('daySeg').addEventListener('change', e => {
+    if (e.target.id !== 'startDate' || !e.target.value) return;
+    const [y, mo, da] = e.target.value.split('-').map(Number), d = getStart(); d.setFullYear(y, mo - 1, da); setStartTime(d);
+  });
+  $('timeRange').addEventListener('input', () => { const m = +$('timeRange').value; $('timeVal').textContent = pad(Math.floor(m / 60)) + ':' + pad(m % 60); });
+  $('timeRange').addEventListener('change', () => setMinutes(+$('timeRange').value));
+  const stepMin = s => { const d = getStart(), m = d.getHours() * 60 + d.getMinutes(); setMinutes(Math.round((m + s) / 15) * 15); };
+  $('tMinus').addEventListener('click', () => stepMin(-15)); $('tPlus').addEventListener('click', () => stepMin(15));
+  $('timeChips').addEventListener('click', e => {
+    const c = e.target.closest('.chip'); if (!c) return;
+    if (c.dataset.t === 'now') { const n = new Date(); n.setSeconds(0, 0); n.setMinutes(Math.ceil(n.getMinutes() / 15) * 15); setStartTime(n); }
+    else setMinutes(+c.dataset.t);
+  });
   const wxCache = new Map();
   async function getWeather(ll) {
     const key = ll[1].toFixed(1) + ',' + ll[0].toFixed(1), hit = wxCache.get(key);
@@ -402,8 +447,8 @@
   bindSeg('modeSeg', 'mode', clearResults); bindSeg('paceSeg', 'pace'); bindSeg('goalSeg', 'goal'); bindSeg('terrainSeg', 'terrain');
   bindSeg('colorSeg', 'color', () => S.variants.length && draw());
   FIELDS.forEach(id => $(id).addEventListener('input', () => { sync(); save(); }));
-  ['startTime', 'useWeather', 'position', 'riderKg', 'bikeKg', 'watts', 'speedRoad', 'speedGravel'].forEach(id => $(id).addEventListener('change', () => { save(); recalcSoon(); }));
+  ['useWeather', 'riderKg', 'bikeKg', 'watts', 'speedRoad', 'speedGravel'].forEach(id => $(id).addEventListener('change', () => { save(); recalcSoon(); }));
   $('paceSeg').addEventListener('click', recalcSoon);
-  defaultStart();
+  defaultStart(); renderStartPicker();
   sync(); recalc();
 })();

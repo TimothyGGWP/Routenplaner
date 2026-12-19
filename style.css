@@ -16,7 +16,7 @@ label{display:block;font-weight:600;margin-bottom:6px}
 input,select,button{font:inherit;color:inherit}
 input[type=text],input[type=search],input[type=number],select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 input[type=number]{width:80px}
-input[type=range]{width:100%}
+input[type=range]{width:100%;accent-color:var(--acc)}
 .field{margin:8px 0;font-size:13px}
 .field input[type=text],.field select{margin-top:4px}
 button{cursor:pointer;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:7px 10px}
@@ -56,7 +56,17 @@ summary{cursor:pointer;color:var(--mute)}
   #results{max-height:60%}
 }
 
-input[type=datetime-local]{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.days{display:grid;grid-template-columns:1.2fr 1.45fr repeat(6,1fr);gap:4px;margin-bottom:10px}
+.days button{padding:5px 0;line-height:1.15;font-size:12px;text-align:center;position:relative}
+.days button b{display:block;font-size:15px}
+.days button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+.days button.nowx{opacity:.55}
+.days .cal input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;border:0;padding:0}
+.timepick{display:flex;align-items:center;justify-content:center;gap:14px}
+.timepick button{width:36px;height:36px;padding:0;border-radius:50%;font-size:20px;line-height:1}
+.tval{font-size:28px;font-weight:600;font-variant-numeric:tabular-nums;min-width:96px;text-align:center}
+.chips.quick{justify-content:space-between;margin-top:6px}
+.chips.quick .chip{padding:3px 8px;font-size:12px}
 label.check{font-weight:400;display:flex;gap:6px;align-items:center;margin:8px 0 0;font-size:13px}
 #windBadge{position:absolute;top:10px;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 #windArrow{display:inline-block;font-size:20px;line-height:1;color:var(--acc)}

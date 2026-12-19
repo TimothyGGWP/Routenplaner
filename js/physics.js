@@ -3,8 +3,8 @@
 (function (root) {
   const G = 9.81, EFF = 0.975;                         // Antriebsverlust (Kette, Lager)
   const CORNER = { road: 0.955, gravel: 0.94 };         // Kurven, Kreuzungen, Ampeln, Anfahren
-  // CdA je Sitzposition (m²); Gravel: breitere Reifen/Lenker, aufrechter
-  const CDA = { road: { hoods: 0.35, drops: 0.31, upright: 0.42 }, gravel: { hoods: 0.39, drops: 0.35, upright: 0.46 } }; // für 75 kg Fahrer
+  // CdA (m²), immer Oberlenker/Bremsgriffe; Gravel: breitere Reifen/Lenker, aufrechter. Für 75 kg Fahrer
+  const CDA = { road: 0.35, gravel: 0.39 };
   const VMAX = { road: 16.0, gravel: 13.0 };            // m/s ≈ 58 / 47 km/h (Abfahrt, gebremst)
   const CRR = {
     road:   { paved: 0.0050, cobble: 0.0120, gravel: 0.0150, unpaved: 0.0200, unknown: 0.0060 },
@@ -69,7 +69,7 @@
   // env: { cda, wx?, t0? (unix s), shelter? }
   function simulate(profile, rider, bike, Pp, env) {
     env = env || {};
-    const crr = CRR[bike], m = rider.riderKg + rider.bikeKg + 1.5, cda = env.cda || CDA[bike].hoods, corner = CORNER[bike];
+    const crr = CRR[bike], m = rider.riderKg + rider.bikeKg + 1.5, cda = env.cda || CDA[bike], corner = CORNER[bike];
     const wf = WIND_HEIGHT * (env.shelter == null ? 1 : env.shelter);
     let t = 0, E = 0, dist = 0, headSum = 0;
     for (const s of profile) {
@@ -102,9 +102,9 @@
     return (lo + hi) / 2;
   }
 
-  // rider: { kind:'speed', kmh, riderKg, bikeKg, pos } | { kind:'power', watts, riderKg, bikeKg, pos }
+  // rider: { kind:'speed', kmh, riderKg, bikeKg } | { kind:'power', watts, riderKg, bikeKg }
   // Stirnfläche wächst mit dem Körpergewicht (≈ Masse^0,4)
-  function envFor(rider, bike, env) { return Object.assign({ cda: CDA[bike][rider.pos || 'hoods'] * Math.pow((rider.riderKg || 75) / 75, 0.4) }, env || {}); }
+  function envFor(rider, bike, env) { return Object.assign({ cda: CDA[bike] * Math.pow((rider.riderKg || 75) / 75, 0.4) }, env || {}); }
   function timeForProfile(profile, km, rider, bike, env) {
     const e = envFor(rider, bike, env);
     if (rider.kind === 'power') {
