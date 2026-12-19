@@ -38,7 +38,7 @@
     const sh = m.share, p = o.prefs || {};
     if (o.mode === 'road') {
       s += (sh.unpaved + sh.gravel) * 10 + sh.cobble * 4 + (p.minSurface === 'mid' ? 0 : sh.unknown * 0);
-      s += sh.main * 6 + sh.minor * (p.traffic >= 1 ? 1.5 : 0.5);
+      s += sh.main * 6 + sh.minor * (p.traffic >= 2 ? 3 : p.traffic >= 1 ? 1.5 : 0.5);
       if (p.sidepath === 'avoid') s += sh.sidepath * 8;
       else if (p.sidepath === 'prefer') s -= sh.sidepath * 3;
     } else {

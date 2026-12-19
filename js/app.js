@@ -18,12 +18,12 @@
     try {
       const o = { mode: S.mode, pace: S.pace, goal: S.goal, terrain: S.terrain, poi: [...S.poiCats], start: S.start, f: {} };
       FIELDS.forEach(id => o.f[id] = $(id).value);
-      localStorage.setItem('rp-settings', JSON.stringify(o));
+      localStorage.setItem('rp-settings-v2', JSON.stringify(o));
     } catch (e) {}
   }
   function load() {
     try {
-      const o = JSON.parse(localStorage.getItem('rp-settings') || 'null'); if (!o) return;
+      const o = JSON.parse(localStorage.getItem('rp-settings-v2') || 'null'); if (!o) return;
       S.mode = o.mode || S.mode; S.pace = o.pace || S.pace; S.goal = o.goal || S.goal; S.terrain = o.terrain || S.terrain; S.poiCats = new Set(o.poi || [...S.poiCats]);
       Object.entries(o.f || {}).forEach(([k, v]) => { if ($(k)) $(k).value = v; });
       if (o.start) S.start = o.start;

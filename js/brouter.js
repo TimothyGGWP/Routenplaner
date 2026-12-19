@@ -112,7 +112,7 @@
       }
       await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
     }
-    if (!res || !res.ok) throw new Error((text || '').slice(0, 160) || ('BRouter HTTP ' + (res && res.status)));
+    if (!res || !res.ok) throw new Error((text || '').slice(0, 160) || ('BRouter HTTP ' + (res && res.status) + (res && res.status === 500 ? ' – Profil „' + profile + '“ nicht vorhanden oder Kartendaten für diese Gegend fehlen' : '')));
     let json;
     try { json = JSON.parse(text); } catch (e) { throw new Error(text.slice(0, 160)); }
     return parseGeoJSON(json);
