@@ -107,10 +107,10 @@
     const specs = candidateSpecs(o, rng, n);
     const finals = []; let learned = 1;                 // Umwegfaktor der Region: spätere Kandidaten starten damit
     const tasks = specs.map(spec => async () => {
-      let scale = learned, route = null, fixes = 0;
+      let scale = learned, route = null, fixes = 0, wps = [];
       for (let it = 0; it < 4; it++) {
         if (o.signal && o.signal.aborted) throw new Error('abgebrochen');
-        const wps = waypoints(o.start, o.distanceKm, spec, scale);
+        wps = waypoints(o.start, o.distanceKm, spec, scale);
         route = geo.trimRoute(await deps.route([o.start, ...wps, o.start], o.profile, o.signal));   // Sackgassen direkt herausschneiden
         // Sackgassen-Reparatur: Zwischenpunkt, an dem die Route hinein- und wieder herausfährt, verschieben
         const spurs = geo.backtracks(route.coords, route.cum).spurs.filter(sp => sp.lengthKm >= 0.15 && sp.lengthKm < 4);   // lange "Spuren" = gemeinsame Start-/Ziel-Straße, nicht reparierbar
@@ -133,7 +133,7 @@
       finals.push(scale); finals.sort((a, b) => a - b); learned = finals[Math.floor(finals.length / 2)];
       const metrics = summarize(route);
       if (deps.timeFn) { const t = deps.timeFn(route); metrics.hours = t.hours; metrics.avgKmh = t.avgKmh; metrics.avgW = t.avgW; metrics.needsW = t.needsW; }
-      return { route, metrics, score: score(metrics, o), spec };
+      return { route, metrics, score: score(metrics, o), spec, wps };
     });
     const results = await pool(tasks, deps.concurrency || 3, deps.onProgress);
     const good = results.filter(r => r.ok).map(r => r.ok).sort((a, b) => a.score - b.score);

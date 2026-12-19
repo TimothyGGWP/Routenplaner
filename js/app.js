@@ -78,6 +78,7 @@
 
   // ---------- Karte ----------
   const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [10.0, 51.2], zoom: 5.2, attributionControl: { compact: true } });
+  window.RP.map = map;
   map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
   map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }));
   let startMarker = null, ready = false;
@@ -93,7 +94,13 @@
     if (S.start) setStart(S.start, true);
     if (S.variants.length) draw();
   });
-  map.on('click', e => { setStart([e.lngLat.lng, e.lngLat.lat]); });
+  map.on('click', e => {
+    const ll = [e.lngLat.lng, e.lngLat.lat];
+    if (!S.variants.length) return setStart(ll);
+    if (S.dragged) { S.dragged = false; return; }
+    if (map.queryRenderedFeatures(e.point, { layers: ['route', 'route-case'] }).length) return;
+    placePopup(ll, '📍 Markierter Ort', `${ll[1].toFixed(5)}, ${ll[0].toFixed(5)}`);
+  });
 
   function setStart(ll, fly) {
     S.start = ll;
@@ -116,12 +123,15 @@
     try {
       const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q))).json();
       if (!r.length) return ($('startInfo').textContent = 'Nichts gefunden.');
-      setStart([+r[0].lon, +r[0].lat], true);
+      const ll = [+r[0].lon, +r[0].lat];
+      if (!S.variants.length) return setStart(ll, true);
+      map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 12) });
+      placePopup(ll, '📍 ' + r[0].display_name.split(',')[0], r[0].display_name.split(',').slice(1, 3).join(','));
     } catch (err) { $('startInfo').textContent = 'Suche fehlgeschlagen: ' + err.message; }
   });
 
   function clearResults() {
-    S.variants = []; S.sel = 0; clearPois();
+    S.variants = []; S.sel = 0; clearPois(); clearVia();
     if (ready) { map.getSource('route').setData(empty); map.getSource('alts').setData(empty); }
     $('results').classList.add('hidden'); $('legend').style.display = 'none'; $('progress').textContent = '';
   }
@@ -270,7 +280,7 @@
         timeFn: r => physics.rideTime(r, rider, mode, env),
         onProgress: (d, t) => $('progress').textContent = `Berechne Kandidaten ${d}/${t} …`, concurrency: CFG.concurrency
       });
-      S.variants = res.variants.map(v => ({ ...v, pois: null, mode, profile: S.legacy ? legacyOf(profile) : profile, rider })); S.sel = 0;
+      S.variants = res.variants.map(v => ({ ...v, pois: null, mode, profile: S.legacy ? legacyOf(profile) : profile, rider, start: opts.start, via: snapVia(v.route, v.wps || []), hist: [] })); S.sel = 0;
       S.variants.forEach(v => applyTimes(v, env));
       $('progress').textContent = `${res.variants.length} Variante(n) gefunden` + (res.failed ? ` (${res.failed} von ${res.total} Kandidaten nicht routbar)` : '');
       draw(true);
@@ -306,7 +316,7 @@
       const b = new maplibregl.LngLatBounds(); v.route.coords.forEach(p => b.extend([p[0], p[1]]));
       map.fitBounds(b, { padding: { top: 40, left: 40, right: 40, bottom: 40 }, maxZoom: 14, duration: 600 });
     }
-    renderResults(); drawChart(); loadPois();
+    renderResults(); drawChart(); loadPois(); drawVia();
   }
 
   function renderResults() {
@@ -356,9 +366,119 @@
   }
   $('reverseBtn').onclick = () => {
     const v = S.variants[S.sel]; if (!v) return;
-    v.route = reverseRoute(v.route); v.pois = null; v.metrics = Object.assign(generator.summarize(v.route), { hours: 0 });
+    v.route = reverseRoute(v.route); v.via = (v.via || []).slice().reverse(); v.pois = null; v.metrics = Object.assign(generator.summarize(v.route), { hours: 0 });
     applyTimes(v, v.env || {}); draw();
   };
+
+
+  // ---------- Route bearbeiten (Zwischenpunkte ziehen, Orte/POIs hinzufügen) ----------
+  // v.via = Zwischenpunkte der Runde (ohne Start/Ziel). Jede Änderung routet Start -> via... -> Start neu.
+  function nearestIdx(coords, p, from = 0, to = coords.length - 1) {
+    let bi = from, bd = Infinity;
+    for (let i = from; i <= to; i++) { const d = geo.haversine(coords[i], p); if (d < bd) { bd = d; bi = i; } }
+    return bi;
+  }
+  function snapVia(route, wps) {   // Zwischenpunkte auf die (bereinigte) Route legen, in Fahrtreihenfolge
+    const c = route.coords; let from = 0;
+    return wps.map(w => { const i = nearestIdx(c, w, from); from = i; return [c[i][0], c[i][1]]; })
+      .filter((p, i, a) => geo.haversine(p, c[0]) > 0.3 && (i === 0 || geo.haversine(p, a[i - 1]) > 0.3));
+  }
+  function viaIdx(v) { const c = v.route.coords; let from = 0; return v.via.map(p => (from = nearestIdx(c, p, from))); }
+  function insertBestLeg(v, p) {   // dort einfügen, wo der Umweg am kleinsten ist
+    const pts = [v.start, ...v.via, v.start]; let bi = 0, bd = Infinity;
+    for (let i = 0; i < pts.length - 1; i++) { const d = geo.haversine(pts[i], p) + geo.haversine(p, pts[i + 1]) - geo.haversine(pts[i], pts[i + 1]); if (d < bd) { bd = d; bi = i; } }
+    const via = v.via.slice(); via.splice(bi, 0, p); return via;
+  }
+  function btns(list) {
+    const d = document.createElement('div'); d.className = 'btns';
+    list.forEach(([label, fn, main]) => { const b = document.createElement('button'); b.textContent = label; if (main) b.className = 'main'; b.onclick = fn; d.append(b); });
+    return d;
+  }
+  let placeMarker = null;
+  function placePopup(ll, title, subtitle) {
+    if (placeMarker) placeMarker.remove();
+    const el = document.createElement('div'); el.className = 'mark'; el.textContent = '📍';
+    const box = document.createElement('div'); box.className = 'pop';
+    const t = document.createElement('b'); t.textContent = title; const sub = document.createElement('div'); sub.className = 'sub'; sub.textContent = subtitle || '';
+    const pop = new maplibregl.Popup({ offset: 18, closeOnClick: false });
+    box.append(t, sub, btns([
+      ['➕ Zur Route hinzufügen', () => { placeMarker.remove(); addPoint(ll); }, true],
+      ['🚩 Als neuen Start setzen', () => { placeMarker.remove(); setStart(ll); }],
+      ['Markierung entfernen', () => placeMarker.remove()]
+    ]));
+    pop.setDOMContent(box);
+    placeMarker = new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat(ll).setPopup(pop).addTo(map);
+    el.addEventListener('click', ev => ev.stopPropagation());
+    placeMarker.togglePopup();
+  }
+  function addPoint(p) { const v = S.variants[S.sel]; if (v) reroute(v, insertBestLeg(v, p), 'Punkt hinzugefügt'); }
+  let editing = false;
+  async function reroute(v, via, what) {
+    if (editing) return;
+    editing = true; $('progress').style.color = ''; $('progress').textContent = 'Route wird angepasst …';
+    try {
+      const r = await brouter.route(CFG.brouter.replace(/\/$/, ''), [v.start, ...via, v.start], v.profile);
+      v.hist.push({ route: v.route, via: v.via, metrics: v.metrics });
+      v.route = r; v.via = via; v.pois = null; v.edited = true;
+      v.metrics = Object.assign(generator.summarize(r), { hours: 0 });
+      applyTimes(v, v.env || {}); draw();
+      $('progress').textContent = what + ' – neue Länge ' + v.metrics.km.toFixed(1) + ' km';
+    } catch (e) {
+      $('progress').style.color = '#d62828'; $('progress').textContent = 'Anpassen nicht möglich: ' + e.message; drawVia();
+    } finally { editing = false; $('undoBtn').disabled = !v.hist.length; }
+  }
+  $('undoBtn').onclick = () => {
+    const v = S.variants[S.sel], h = v && v.hist.pop(); if (!h) return;
+    Object.assign(v, { route: h.route, via: h.via, metrics: h.metrics, pois: null });
+    applyTimes(v, v.env || {}); draw(); $('progress').textContent = 'Rückgängig gemacht';
+  };
+  let viaMarkers = [];
+  function clearVia() { viaMarkers.forEach(m => m.remove()); viaMarkers = []; }
+  function drawVia() {
+    clearVia();
+    const v = S.variants[S.sel]; if (!v || !v.via) return;
+    $('undoBtn').disabled = !v.hist.length;
+    v.via.forEach((p, i) => {
+      const el = document.createElement('div'); el.className = 'via'; el.title = 'Ziehen zum Verschieben, Klick zum Entfernen';
+      const m = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(p).addTo(map);
+      let moved = false;
+      m.on('dragstart', () => { moved = true; });
+      m.on('dragend', () => { const q = m.getLngLat(), via = v.via.slice(); via[i] = [q.lng, q.lat]; reroute(v, via, 'Punkt verschoben'); });
+      el.addEventListener('click', ev => {
+        ev.stopPropagation(); if (moved) { moved = false; return; }
+        const box = document.createElement('div'); box.className = 'pop';
+        const pop = new maplibregl.Popup({ offset: 10 }).setLngLat(p);
+        box.append(btns([['✕ Punkt entfernen', () => { pop.remove(); reroute(v, v.via.filter((_, k) => k !== i), 'Punkt entfernt'); }, true]]));
+        pop.setDOMContent(box).addTo(map);
+      });
+      viaMarkers.push(m);
+    });
+  }
+  // Linie ziehen: neuer Zwischenpunkt an der passenden Stelle der Runde
+  function startLineDrag(e, touch) {
+    const v = S.variants[S.sel]; if (!v || editing) return;
+    if (touch && e.points && e.points.length > 1) return;
+    if (e.originalEvent && e.originalEvent.target.closest && e.originalEvent.target.closest('.maplibregl-marker')) return;   // Punkt-Marker haben eigenes Ziehen
+    e.preventDefault();
+    const p0 = e.point, el = document.createElement('div'); el.className = 'via ghost';
+    const ghost = new maplibregl.Marker({ element: el }).setLngLat(e.lngLat).addTo(map);
+    let last = e.lngLat, dist = 0;
+    const move = ev => { last = ev.lngLat; dist = Math.hypot(ev.point.x - p0.x, ev.point.y - p0.y); ghost.setLngLat(last); };
+    const up = () => {
+      map.off(touch ? 'touchmove' : 'mousemove', move); ghost.remove();
+      if (dist < 6) return;
+      S.dragged = true; setTimeout(() => { S.dragged = false; }, 300);
+      const k = nearestIdx(v.route.coords, [e.lngLat.lng, e.lngLat.lat]), idx = viaIdx(v), leg = idx.filter(i => i < k).length;
+      const via = v.via.slice(); via.splice(leg, 0, [last.lng, last.lat]);
+      reroute(v, via, 'Route angepasst');
+    };
+    map.on(touch ? 'touchmove' : 'mousemove', move);
+    map.once(touch ? 'touchend' : 'mouseup', up);
+  }
+  map.on('mousedown', 'route', e => startLineDrag(e, false));
+  map.on('touchstart', 'route', e => startLineDrag(e, true));
+  map.on('mouseenter', 'route', () => { map.getCanvas().style.cursor = 'grab'; });
+  map.on('mouseleave', 'route', () => { map.getCanvas().style.cursor = ''; });
 
   // ---------- Höhenprofil ----------
   function chartData() {
@@ -421,6 +541,7 @@
         box.append(t, sub);
         if (p.tags && p.tags.opening_hours) { const oh = document.createElement('div'); oh.textContent = '🕒 ' + p.tags.opening_hours; box.append(oh); }
         const pop = new maplibregl.Popup({ offset: 14 }).setDOMContent(box);
+        box.append(btns([['➕ Zur Route hinzufügen', () => { pop.remove(); addPoint([p.lon, p.lat]); }, true]]));
         S.poiMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).setPopup(pop).addTo(map));
       });
       const cnt = c => v.pois.filter(p => p.cat === c).length, lines = [];

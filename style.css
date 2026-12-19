@@ -86,3 +86,9 @@ label.check{font-weight:400;display:flex;gap:6px;align-items:center;margin:8px 0
 .pop .btns{display:flex;flex-direction:column;gap:5px;margin-top:8px}
 .pop .btns button{padding:6px 8px;font-size:13px;text-align:left}
 .pop .btns button.main{background:var(--acc);border-color:var(--acc);color:#fff}
+.editbar{margin:4px 0 8px;align-items:flex-start}
+.editbar button{flex:none;padding:4px 9px;font-size:12px}
+.editbar .hint{margin-top:0}
+.via{width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #1c2530;cursor:grab;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.via.ghost{border-color:var(--acc);pointer-events:none}
+.mark{font-size:22px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))}
