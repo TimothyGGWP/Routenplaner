@@ -1,0 +1,18 @@
+{$DOMAIN} {
+	encode gzip
+	@hidden path /server/* /test/* /.git/* /README.md
+	handle @hidden {
+		respond 404
+	}
+	handle /brouter* {
+		reverse_proxy brouter:17777
+	}
+	handle /config.js {
+		root * /srv/conf
+		file_server
+	}
+	handle {
+		root * /srv/www
+		file_server
+	}
+}

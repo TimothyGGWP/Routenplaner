@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rundtouren-Planer · Rennrad &amp; Gravel</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <h1>Rundtouren-Planer</h1>
+
+    <div class="seg" id="modeSeg">
+      <button data-v="road" class="on">🚴 Rennrad</button>
+      <button data-v="gravel">🌲 Gravel</button>
+    </div>
+
+    <section>
+      <label>Start</label>
+      <div class="row">
+        <input id="search" type="search" placeholder="Ort suchen oder auf Karte klicken">
+        <button id="gps" title="Mein Standort">📍</button>
+      </div>
+      <div id="startInfo" class="hint">Noch kein Start gesetzt – klick auf die Karte.</div>
+    </section>
+
+    <section>
+      <label>Ziel</label>
+      <div class="seg small" id="goalSeg">
+        <button data-v="km" class="on">Distanz</button>
+        <button data-v="time">Zeit</button>
+      </div>
+      <div class="row" id="goalKm"><input id="km" type="number" min="10" max="300" value="80"><span>km</span></div>
+      <div class="row hidden" id="goalTime"><input id="hh" type="number" min="0" max="12" value="3"><span>h</span><input id="mm" type="number" min="0" max="59" step="5" value="0"><span>min</span></div>
+      <div class="hint" id="goalHint"></div>
+    </section>
+
+    <section>
+      <label>Tempo</label>
+      <div class="seg small" id="paceSeg">
+        <button data-v="speed" class="on">Ø Geschwindigkeit</button>
+        <button data-v="power">Leistung + Gewicht</button>
+      </div>
+      <div class="row" id="paceSpeed">
+        <input id="speedRoad" type="number" min="10" max="45" step="0.5" value="28"><input id="speedGravel" type="number" min="8" max="40" step="0.5" value="22"><span>km/h</span>
+      </div>
+      <div id="pacePower" class="hidden">
+        <div class="row"><input id="watts" type="number" min="60" max="500" value="180"><span>W Ø-Leistung</span></div>
+        <div class="row" style="margin-top:6px"><input id="riderKg" type="number" min="40" max="150" value="75"><span>kg Fahrer</span></div>
+        <div class="row" style="margin-top:6px"><input id="bikeKg" type="number" min="5" max="40" step="0.5" value="10"><span>kg Rad + Gepäck</span></div>
+      </div>
+      <div class="hint" id="paceHint"></div>
+    </section>
+
+    <section>
+      <label>Gelände</label>
+      <div class="seg small" id="terrainSeg">
+        <button data-v="flat">flach</button>
+        <button data-v="wavy" class="on">wellig</button>
+        <button data-v="hilly">bergig</button>
+      </div>
+      <div class="hint" id="terrainHint"></div>
+    </section>
+
+    <section>
+      <label>Richtung <span class="opt">(optional)</span></label>
+      <select id="bearing">
+        <option value="">egal</option>
+        <option value="0">Nord</option><option value="45">Nordost</option><option value="90">Ost</option><option value="135">Südost</option>
+        <option value="180">Süd</option><option value="225">Südwest</option><option value="270">West</option><option value="315">Nordwest</option>
+      </select>
+    </section>
+
+    <section id="roadOpts">
+      <label>Straßen (Rennrad)</label>
+      <div class="field">Verkehr
+        <select id="traffic">
+          <option value="0">egal</option>
+          <option value="1" selected>wenig befahren</option>
+          <option value="2">sehr wenig befahren</option>
+        </select>
+      </div>
+      <div class="field">Radwege neben der Straße
+        <select id="sidepathRoad">
+          <option value="avoid" selected>meiden</option>
+          <option value="neutral">egal</option>
+          <option value="prefer">bevorzugen</option>
+        </select>
+      </div>
+    </section>
+
+    <section id="gravelOpts" class="hidden">
+      <label>Untergrund (Gravel)</label>
+      <div class="field">Max. Schwierigkeit: <b id="diffVal">3</b>
+        <input id="maxDiff" type="range" min="1" max="5" value="3">
+        <div class="hint" id="diffHint"></div>
+      </div>
+      <div class="field">Max. Asphaltanteil: <b id="asphVal">40</b> %
+        <input id="maxAsphalt" type="range" min="0" max="100" step="5" value="40">
+      </div>
+      <div class="field">Radwege neben der Straße
+        <select id="sidepathGravel">
+          <option value="avoid" selected>meiden</option>
+          <option value="neutral">egal</option>
+        </select>
+      </div>
+    </section>
+
+    <section>
+      <label>Unterwegs finden</label>
+      <div class="chips" id="poiChips"></div>
+    </section>
+
+    <button id="go" class="primary" disabled>Touren generieren</button>
+    <div id="progress" class="hint"></div>
+
+    <details>
+      <summary>Erweitert</summary>
+      <div class="field">BRouter-Server<input id="brouterUrl" type="text" value="https://brouter.de/brouter"></div>
+      <div class="field">Profil Rennrad (egal / wenig / sehr wenig Verkehr)
+        <input id="profRoad" type="text" value="fastbike,fastbike-lowtraffic,fastbike-verylowtraffic"></div>
+      <div class="field">Profil Gravel<input id="profGravel" type="text" value="gravel"></div>
+    </details>
+    <p class="foot">Karten © OpenStreetMap-Mitwirkende · Routing: BRouter · POIs: Overpass</p>
+  </aside>
+
+  <main id="main">
+    <div id="map"></div>
+    <div id="legend"></div>
+    <div id="results" class="hidden">
+      <div id="variants"></div>
+      <div id="meta" class="hint"></div>
+      <div id="stats"></div>
+      <div id="chartWrap"><canvas id="chart"></canvas><div id="chartTip"></div></div>
+      <div id="poiInfo" class="hint"></div>
+      <div class="row actions">
+        <div class="seg small" id="colorSeg"><button data-v="surf" class="on">Belag</button><button data-v="road">Straßentyp</button></div>
+        <button id="gpx">GPX herunterladen</button>
+      </div>
+    </div>
+  </main>
+</div>
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="config.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/brouter.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/generator.js"></script>
+<script src="js/pois.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

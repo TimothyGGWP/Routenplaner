@@ -1,0 +1,26 @@
+services:
+  brouter:
+    image: ghcr.io/abrensch/brouter:latest
+    restart: unless-stopped
+    volumes:
+      - ./segments4:/segments4:ro
+    environment:
+      JAVA_OPTS: "-Xmx1800M -Xms256M -DmaxRunningTime=120 -DuseRFCMimeType=false"
+      MAXTHREADS: "4"
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./www:/srv/www:ro
+      - ./conf:/srv/conf:ro
+      - caddy_data:/data
+      - caddy_config:/config
+volumes:
+  caddy_data:
+  caddy_config:

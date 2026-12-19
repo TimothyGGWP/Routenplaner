@@ -1,0 +1,293 @@
+(function () {
+  const { geo, brouter, generator, pois, physics } = window.RP;
+  const $ = id => document.getElementById(id);
+
+  const COLORS = {
+    surf: { paved: ['Asphalt', '#2f6fe0'], cobble: ['Pflaster', '#8b5cf6'], gravel: ['Schotter', '#e0a100'], unpaved: ['Naturweg', '#b4531a'], unknown: ['unbekannt', '#888888'] },
+    road: { main: ['Hauptstraße', '#d62828'], minor: ['Nebenstraße', '#f08c00'], quiet: ['ruhige Straße', '#2f9e44'], track: ['Wirtschaftsweg', '#8a5a2b'], path: ['Pfad', '#5b4b8a'], cycleway: ['Radweg', '#1c7ed6'] }
+  };
+  const DIFF_HINT = ['', '1 – nur Asphalt', '2 – fester Schotter / Feinsplitt', '3 – Schotter, Waldwege (typisch Gravel)', '4 – grob, Erde, holprig', '5 – sehr schwer: Sand, Matsch, Trail'];
+
+  const CFG = Object.assign({ brouter: 'https://brouter.de/brouter', concurrency: 2, candidates: 6 }, window.RP_CONFIG || {});
+  $('brouterUrl').value = CFG.brouter;
+  const S = { mode: 'road', pace: 'speed', goal: 'km', terrain: 'wavy', color: 'surf', start: null, variants: [], sel: 0, poiCats: new Set(['water', 'fuel']), poiMarkers: [], abort: null, hover: null };
+
+  // ---------- Einstellungen speichern ----------
+  const FIELDS = ['km', 'hh', 'mm', 'bearing', 'traffic', 'sidepathRoad', 'maxDiff', 'maxAsphalt', 'sidepathGravel', 'profRoad', 'profGravel', 'speedRoad', 'speedGravel', 'watts', 'riderKg', 'bikeKg'];
+  function save() {
+    try {
+      const o = { mode: S.mode, pace: S.pace, goal: S.goal, terrain: S.terrain, poi: [...S.poiCats], start: S.start, f: {} };
+      FIELDS.forEach(id => o.f[id] = $(id).value);
+      localStorage.setItem('rp-settings', JSON.stringify(o));
+    } catch (e) {}
+  }
+  function load() {
+    try {
+      const o = JSON.parse(localStorage.getItem('rp-settings') || 'null'); if (!o) return;
+      S.mode = o.mode || S.mode; S.pace = o.pace || S.pace; S.goal = o.goal || S.goal; S.terrain = o.terrain || S.terrain; S.poiCats = new Set(o.poi || [...S.poiCats]);
+      Object.entries(o.f || {}).forEach(([k, v]) => { if ($(k)) $(k).value = v; });
+      if (o.start) S.start = o.start;
+    } catch (e) {}
+  }
+
+  // ---------- Segment-Buttons ----------
+  function bindSeg(id, key, cb) {
+    const el = $(id);
+    el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S[key] = b.dataset.v; sync(); cb && cb(); save(); });
+  }
+  function syncSeg(id, val) { $(id).querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === val)); }
+
+  function sync() {
+    syncSeg('modeSeg', S.mode); syncSeg('paceSeg', S.pace); syncSeg('goalSeg', S.goal); syncSeg('terrainSeg', S.terrain); syncSeg('colorSeg', S.color);
+    $('roadOpts').classList.toggle('hidden', S.mode !== 'road');
+    $('gravelOpts').classList.toggle('hidden', S.mode !== 'gravel');
+    $('goalKm').classList.toggle('hidden', S.goal !== 'km');
+    $('goalTime').classList.toggle('hidden', S.goal !== 'time');
+    const t = generator.TERRAIN[S.terrain];
+    $('terrainHint').textContent = `≈ ${t.min}–${t.max > 30 ? '20+' : t.max} Höhenmeter pro km`;
+    $('diffVal').textContent = $('maxDiff').value; $('asphVal').textContent = $('maxAsphalt').value;
+    $('diffHint').textContent = DIFF_HINT[+$('maxDiff').value];
+    $('go').disabled = !S.start;
+    document.querySelectorAll('#poiChips .chip').forEach(c => c.classList.toggle('on', S.poiCats.has(c.dataset.c)));
+    $('paceSpeed').classList.toggle('hidden', S.pace !== 'speed');
+    $('pacePower').classList.toggle('hidden', S.pace !== 'power');
+    $('speedRoad').classList.toggle('hidden', S.mode !== 'road');
+    $('speedGravel').classList.toggle('hidden', S.mode !== 'gravel');
+    const r = getRider(), vt = physics.typicalKmh(r, S.mode, generator.TERRAIN[S.terrain].mid);
+    $('paceHint').textContent = S.pace === 'power' ? `≈ ${vt.toFixed(1)} km/h im ${generator.TERRAIN[S.terrain].label}en Gelände (flach ca. ${physics.typicalKmh(r, S.mode, 0).toFixed(1)} km/h)` : 'Ø-Geschwindigkeit ohne Pausen';
+    $('goalHint').textContent = S.goal === 'time' ? `≈ ${targetKm().toFixed(0)} km Zielstrecke` : '';
+  }
+  function getRider(mode) {
+    mode = mode || S.mode;
+    const num = (id, d) => (+$(id).value > 0 ? +$(id).value : d);
+    return S.pace === 'power'
+      ? { kind: 'power', watts: num('watts', 180), riderKg: num('riderKg', 75), bikeKg: num('bikeKg', 10) }
+      : { kind: 'speed', kmh: num(mode === 'road' ? 'speedRoad' : 'speedGravel', 25), riderKg: num('riderKg', 75), bikeKg: num('bikeKg', 10) };
+  }
+  const targetHours = () => Math.max(0.5, (+$('hh').value || 0) + (+$('mm').value || 0) / 60);
+  function targetKm() {
+    if (S.goal === 'km') return Math.max(10, +$('km').value || 50);
+    return targetHours() * physics.typicalKmh(getRider(), S.mode, generator.TERRAIN[S.terrain].mid);
+  }
+
+  // ---------- Karte ----------
+  const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [10.0, 51.2], zoom: 5.2, attributionControl: { compact: true } });
+  map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+  map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }));
+  let startMarker = null, ready = false;
+  const empty = { type: 'FeatureCollection', features: [] };
+
+  map.on('load', () => {
+    map.addSource('alts', { type: 'geojson', data: empty });
+    map.addSource('route', { type: 'geojson', data: empty });
+    map.addLayer({ id: 'alts', type: 'line', source: 'alts', paint: { 'line-color': '#7a8794', 'line-width': 3, 'line-opacity': 0.6 }, layout: { 'line-cap': 'round' } });
+    map.addLayer({ id: 'route-case', type: 'line', source: 'route', paint: { 'line-color': '#fff', 'line-width': 8 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+    map.addLayer({ id: 'route', type: 'line', source: 'route', paint: { 'line-color': ['get', 'c'], 'line-width': 5 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+    ready = true;
+    if (S.start) setStart(S.start, true);
+    if (S.variants.length) draw();
+  });
+  map.on('click', e => { setStart([e.lngLat.lng, e.lngLat.lat]); });
+
+  function setStart(ll, fly) {
+    S.start = ll;
+    if (!startMarker) {
+      startMarker = new maplibregl.Marker({ color: '#1f7a4d', draggable: true }).setLngLat(ll).addTo(map);
+      startMarker.on('dragend', () => { const p = startMarker.getLngLat(); setStart([p.lng, p.lat]); });
+    } else startMarker.setLngLat(ll);
+    $('startInfo').textContent = `Start: ${ll[1].toFixed(4)}, ${ll[0].toFixed(4)} (Marker ist verschiebbar)`;
+    if (fly) map.flyTo({ center: ll, zoom: Math.max(map.getZoom(), 10) });
+    sync(); save();
+  }
+
+  $('gps').onclick = () => {
+    if (!navigator.geolocation) return alert('Standort nicht verfügbar');
+    navigator.geolocation.getCurrentPosition(p => setStart([p.coords.longitude, p.coords.latitude], true), err => alert('Standort nicht ermittelt: ' + err.message));
+  };
+  $('search').addEventListener('keydown', async e => {
+    if (e.key !== 'Enter') return;
+    const q = e.target.value.trim(); if (!q) return;
+    try {
+      const r = await (await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q))).json();
+      if (!r.length) return ($('startInfo').textContent = 'Nichts gefunden.');
+      setStart([+r[0].lon, +r[0].lat], true);
+    } catch (err) { $('startInfo').textContent = 'Suche fehlgeschlagen: ' + err.message; }
+  });
+
+  function clearResults() {
+    S.variants = []; S.sel = 0; clearPois();
+    if (ready) { map.getSource('route').setData(empty); map.getSource('alts').setData(empty); }
+    $('results').classList.add('hidden'); $('legend').style.display = 'none'; $('progress').textContent = '';
+  }
+
+  // ---------- Generieren ----------
+  function profileName() {
+    if (S.mode === 'gravel') return $('profGravel').value.trim() || 'gravel';
+    const list = $('profRoad').value.split(',').map(s => s.trim());
+    return list[+$('traffic').value] || list[0] || 'fastbike';
+  }
+  async function go() {
+    if (S.abort) { S.abort.abort(); return; }
+    if (!S.start) return;
+    S.abort = new AbortController();
+    $('go').textContent = 'Abbrechen'; $('go').disabled = false;
+    $('progress').style.color = ''; $('progress').textContent = 'Berechne …';
+    const base = $('brouterUrl').value.trim().replace(/\/$/, '');
+    const mode = S.mode, rider = getRider(mode), profile = profileName();
+    const opts = {
+      start: S.start, distanceKm: targetKm(), targetHours: S.goal === 'time' ? targetHours() : null, terrain: S.terrain, mode, profile,
+      bearing: $('bearing').value === '' ? null : +$('bearing').value, signal: S.abort.signal, candidates: CFG.candidates,
+      prefs: S.mode === 'road'
+        ? { traffic: +$('traffic').value, sidepath: $('sidepathRoad').value }
+        : { maxDiff: +$('maxDiff').value, maxAsphalt: +$('maxAsphalt').value, sidepath: $('sidepathGravel').value }
+    };
+    try {
+      const res = await generator.generate(opts, {
+        route: (ll, prof, signal) => brouter.route(base, ll, prof, signal),
+        timeFn: r => physics.rideTime(r, rider, mode),
+        onProgress: (d, t) => $('progress').textContent = `Berechne Kandidaten ${d}/${t} …`, concurrency: CFG.concurrency
+      });
+      S.variants = res.variants.map(v => ({ ...v, pois: null, mode, profile, rider })); S.sel = 0;
+      $('progress').textContent = `${res.variants.length} Variante(n) gefunden` + (res.failed ? ` (${res.failed} von ${res.total} Kandidaten nicht routbar)` : '');
+      draw(true);
+    } catch (e) {
+      $('progress').style.color = '#d62828';
+      $('progress').textContent = S.abort.signal.aborted ? 'Abgebrochen.' : 'Fehler: ' + e.message;
+    } finally { S.abort = null; $('go').textContent = 'Touren generieren'; sync(); }
+  }
+  $('go').onclick = go;
+
+  // ---------- Anzeige ----------
+  const fmtH = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')} h`; };
+
+  function featuresFor(v) {
+    const pal = COLORS[S.color], key = S.color === 'surf' ? 'surf' : 'road', feats = [];
+    let cur = null;
+    v.route.segs.forEach(s => {
+      const c = (pal[s.cls[key]] || ['', '#888'])[1];
+      const part = v.route.coords.slice(s.from, s.to + 1).map(p => [p[0], p[1]]);
+      if (cur && cur.c === c) cur.coords.push(...part.slice(1));
+      else { cur = { c, coords: part }; feats.push(cur); }
+    });
+    return feats.map(f => ({ type: 'Feature', properties: { c: f.c }, geometry: { type: 'LineString', coordinates: f.coords } }));
+  }
+  function draw(fit) {
+    if (!ready) return;
+    const v = S.variants[S.sel]; if (!v) return;
+    map.getSource('route').setData({ type: 'FeatureCollection', features: featuresFor(v) });
+    map.getSource('alts').setData({ type: 'FeatureCollection', features: S.variants.filter((_, i) => i !== S.sel).map(o => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: o.route.coords.map(p => [p[0], p[1]]) } })) });
+    const lg = $('legend'); lg.style.display = 'block';
+    lg.innerHTML = Object.values(COLORS[S.color]).map(([n, c]) => `<i style="background:${c}"></i>${n}`).join('');
+    if (fit) {
+      const b = new maplibregl.LngLatBounds(); v.route.coords.forEach(p => b.extend([p[0], p[1]]));
+      map.fitBounds(b, { padding: { top: 40, left: 40, right: 40, bottom: 40 }, maxZoom: 14, duration: 600 });
+    }
+    renderResults(); drawChart(); loadPois();
+  }
+
+  function renderResults() {
+    $('results').classList.remove('hidden');
+    $('variants').innerHTML = '';
+    S.variants.forEach((v, i) => {
+      const b = document.createElement('button'); b.textContent = `Variante ${i + 1} · ${v.metrics.km.toFixed(0)} km`; b.className = i === S.sel ? 'on' : '';
+      b.onclick = () => { S.sel = i; draw(true); }; $('variants').appendChild(b);
+    });
+    const m = S.variants[S.sel].metrics, sh = m.share, pc = x => Math.round(x * 100) + ' %';
+    const v = S.variants[S.sel];
+    $('meta').textContent = `${v.mode === 'road' ? 'Rennrad' : 'Gravel'} · BRouter-Profil „${v.profile}“ · ` + (v.rider.kind === 'power' ? `${v.rider.watts} W, ${v.rider.riderKg}+${v.rider.bikeKg} kg` : `Ø ${v.rider.kmh} km/h`);
+    const items = [
+      [m.km.toFixed(1) + ' km', 'Länge'], [Math.round(m.up) + ' m', 'Anstieg'], [m.apk.toFixed(1) + ' m/km', 'Steigung ø'],
+      ['≈ ' + fmtH(m.hours), 'Fahrzeit'], [m.avgKmh.toFixed(1) + ' km/h', 'Ø-Tempo'], ['≈ ' + Math.round(m.avgW) + ' W', 'Ø-Leistung'],
+      [pc(sh.paved + sh.cobble), 'Asphalt/Pflaster'], [pc(sh.gravel + sh.unpaved), 'Schotter/Natur'],
+      [pc(sh.main), 'Hauptstraße'], [pc(sh.sidepath), 'Radweg an Straße'], [m.backKm.toFixed(1) + ' km', 'Hin & zurück'], [pc(m.overlap), 'Doppelt befahren']
+    ];
+    $('stats').innerHTML = items.map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('');
+  }
+
+  // ---------- Höhenprofil ----------
+  function chartData() {
+    const v = S.variants[S.sel], c = v.route.coords, cum = v.route.cum, W = $('chart').clientWidth || 600;
+    const step = Math.max(1, Math.floor(c.length / W)), pts = [];
+    for (let i = 0; i < c.length; i += step) pts.push({ i, km: cum[i], z: c[i][2] == null ? 0 : c[i][2] });
+    pts.forEach((p, k) => {
+      const a = pts[Math.max(0, k - 2)], b = pts[Math.min(pts.length - 1, k + 2)], dx = (b.km - a.km) * 1000;
+      p.s = dx > 0 ? (b.z - a.z) / dx * 100 : 0;
+    });
+    return pts;
+  }
+  const slopeColor = s => { s = Math.abs(s); return s < 2 ? '#2f9e44' : s < 5 ? '#c9b200' : s < 8 ? '#f08c00' : '#d62828'; };
+  function drawChart() {
+    const cv = $('chart'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = w * dpr; cv.height = h * dpr;
+    const g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+    const pts = chartData(); if (pts.length < 2) return;
+    const zs = pts.map(p => p.z), zmin = Math.min(...zs), zmax = Math.max(...zs), pad = Math.max(10, (zmax - zmin) * 0.1);
+    const x = km => 34 + (km / pts[pts.length - 1].km) * (w - 40), y = z => h - 16 - (z - (zmin - pad)) / ((zmax + pad) - (zmin - pad)) * (h - 26);
+    const style = getComputedStyle(document.body), mute = style.getPropertyValue('--mute') || '#888';
+    g.font = '10px system-ui'; g.fillStyle = mute; g.strokeStyle = 'rgba(128,128,128,.25)'; g.lineWidth = 1;
+    [zmin, (zmin + zmax) / 2, zmax].forEach(z => { g.beginPath(); g.moveTo(34, y(z)); g.lineTo(w - 6, y(z)); g.stroke(); g.fillText(Math.round(z) + ' m', 2, y(z) + 3); });
+    const total = pts[pts.length - 1].km, tick = total > 120 ? 20 : total > 50 ? 10 : 5;
+    for (let k = 0; k <= total; k += tick) g.fillText(k + ' km', x(k) - 8, h - 3);
+    for (let k = 1; k < pts.length; k++) {
+      g.beginPath(); g.moveTo(x(pts[k - 1].km), y(pts[k - 1].z)); g.lineTo(x(pts[k].km), y(pts[k].z));
+      g.lineTo(x(pts[k].km), h - 16); g.lineTo(x(pts[k - 1].km), h - 16); g.closePath();
+      g.fillStyle = slopeColor(pts[k].s) + '55'; g.fill();
+      g.beginPath(); g.moveTo(x(pts[k - 1].km), y(pts[k - 1].z)); g.lineTo(x(pts[k].km), y(pts[k].z));
+      g.strokeStyle = slopeColor(pts[k].s); g.lineWidth = 2; g.stroke();
+    }
+    cv._pts = pts; cv._x = x;
+  }
+  $('chart').addEventListener('mousemove', e => {
+    const cv = $('chart'), pts = cv._pts; if (!pts) return;
+    const r = cv.getBoundingClientRect(), px = e.clientX - r.left;
+    let best = pts[0]; pts.forEach(p => { if (Math.abs(cv._x(p.km) - px) < Math.abs(cv._x(best.km) - px)) best = p; });
+    $('chartTip').textContent = `km ${best.km.toFixed(1)} · ${Math.round(best.z)} m · ${best.s.toFixed(1)} %`;
+    const c = S.variants[S.sel].route.coords[best.i];
+    if (!S.hover) { const el = document.createElement('div'); el.style.cssText = 'width:12px;height:12px;border-radius:50%;background:#fff;border:3px solid #1f7a4d'; S.hover = new maplibregl.Marker({ element: el }); }
+    S.hover.setLngLat([c[0], c[1]]).addTo(map);
+  });
+  $('chart').addEventListener('mouseleave', () => { $('chartTip').textContent = ''; if (S.hover) S.hover.remove(); });
+  window.addEventListener('resize', () => S.variants.length && drawChart());
+
+  // ---------- POIs ----------
+  function clearPois() { S.poiMarkers.forEach(m => m.remove()); S.poiMarkers = []; }
+  async function loadPois() {
+    clearPois(); $('poiInfo').textContent = '';
+    const v = S.variants[S.sel], cats = [...S.poiCats]; if (!cats.length) return;
+    try {
+      if (!v.pois || v.poiKey !== cats.join()) { $('poiInfo').textContent = 'Suche POIs …'; v.pois = await pois.fetchPois(v.route.coords, v.route.cum, cats); v.poiKey = cats.join(); }
+      if (S.variants[S.sel] !== v) return;
+      v.pois.forEach(p => {
+        const el = document.createElement('div'); el.className = 'poi'; el.textContent = pois.CATS[p.cat].emoji;
+        const pop = new maplibregl.Popup({ offset: 14 }).setDOMContent(Object.assign(document.createElement('div'), { textContent: `${p.name} · km ${p.km.toFixed(1)} · ${p.offM} m abseits` }));
+        S.poiMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).setPopup(pop).addTo(map));
+      });
+      const cnt = c => v.pois.filter(p => p.cat === c).length, lines = [];
+      cats.forEach(c => lines.push(`${pois.CATS[c].emoji} ${cnt(c)}`));
+      const supply = cats.filter(c => ['water', 'shop', 'cafe', 'fuel'].includes(c));
+      if (supply.length) { const g = pois.longestGap(v.pois, v.route.lengthKm, supply); lines.push(`längste Strecke ohne ${supply.map(c => pois.CATS[c].label).join('/')}: ${g.km.toFixed(0)} km (km ${g.from.toFixed(0)}–${g.to.toFixed(0)})`); }
+      $('poiInfo').textContent = lines.join(' · ');
+    } catch (e) { $('poiInfo').textContent = 'POIs konnten nicht geladen werden: ' + e.message; }
+  }
+  Object.entries(pois.CATS).forEach(([k, c]) => {
+    const el = document.createElement('span'); el.className = 'chip'; el.dataset.c = k; el.textContent = `${c.emoji} ${c.label}`;
+    el.onclick = () => { S.poiCats.has(k) ? S.poiCats.delete(k) : S.poiCats.add(k); sync(); save(); if (S.variants.length) loadPois(); };
+    $('poiChips').appendChild(el);
+  });
+
+  // ---------- GPX ----------
+  $('gpx').onclick = () => {
+    const v = S.variants[S.sel]; if (!v) return;
+    const name = `${v.mode === 'road' ? 'Rennrad' : 'Gravel'} ${v.metrics.km.toFixed(0)} km`;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([geo.toGPX(name, v.route.coords)], { type: 'application/gpx+xml' }));
+    a.download = name.replace(/\s+/g, '_') + '.gpx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+
+  // ---------- Verdrahtung ----------
+  load();
+  bindSeg('modeSeg', 'mode', clearResults); bindSeg('paceSeg', 'pace'); bindSeg('goalSeg', 'goal'); bindSeg('terrainSeg', 'terrain');
+  bindSeg('colorSeg', 'color', () => S.variants.length && draw());
+  FIELDS.forEach(id => $(id).addEventListener('input', () => { sync(); save(); }));
+  sync();
+})();
