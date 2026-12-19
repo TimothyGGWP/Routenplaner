@@ -101,14 +101,16 @@
       '&profile=' + encodeURIComponent(profile) + '&alternativeidx=0&format=geojson';
     // bis zu 3 Versuche bei Netzwerkfehlern, Überlast (429) oder Serverfehlern (5xx)
     let text = '', res;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       try {
         res = await f(url, { signal });
         text = await res.text();
-        if (res.ok || (res.status < 500 && res.status !== 429)) break;
+        const busy = /watchdog/i.test(text);   // Server überlastet: Anfrage wurde abgebrochen -> kurz warten, nochmal
+        if (res.ok || (res.status < 500 && res.status !== 429 && !busy)) break;
+        if (busy) { await new Promise(r => setTimeout(r, 600 + Math.random() * 1200)); continue; }
       } catch (e) {
         if (signal && signal.aborted) throw e;
-        if (attempt === 2) throw new Error('BRouter nicht erreichbar (' + e.message + ')');
+        if (attempt === 3) throw new Error('BRouter nicht erreichbar (' + e.message + ')');
       }
       await new Promise(r => setTimeout(r, 1500 * (attempt + 1)));
     }

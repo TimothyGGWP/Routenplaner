@@ -6,7 +6,7 @@ services:
       - ./segments4:/segments4:ro
     environment:
       JAVA_OPTS: "-Xmx1800M -Xms256M -DmaxRunningTime=120 -DuseRFCMimeType=false"
-      MAXTHREADS: "4"
+      MAXTHREADS: "6"
   caddy:
     image: caddy:2
     restart: unless-stopped

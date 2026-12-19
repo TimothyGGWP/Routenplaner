@@ -104,8 +104,9 @@
     const rng = geo.mulberry32(o.seed != null ? o.seed : (Math.random() * 1e9) | 0);
     const n = o.candidates || 9;
     const specs = candidateSpecs(o, rng, n);
+    const finals = []; let learned = 1;                 // Umwegfaktor der Region: spätere Kandidaten starten damit
     const tasks = specs.map(spec => async () => {
-      let scale = 1, route = null, fixes = 0;
+      let scale = learned, route = null, fixes = 0;
       for (let it = 0; it < 6; it++) {
         if (o.signal && o.signal.aborted) throw new Error('abgebrochen');
         const wps = waypoints(o.start, o.distanceKm, spec, scale);
@@ -128,6 +129,7 @@
         if (Math.abs(ratio - 1) < 0.04) break;
         scale *= Math.pow(ratio, 0.95);
       }
+      finals.push(scale); finals.sort((a, b) => a - b); learned = finals[Math.floor(finals.length / 2)];
       const metrics = summarize(route);
       if (deps.timeFn) { const t = deps.timeFn(route); metrics.hours = t.hours; metrics.avgKmh = t.avgKmh; metrics.avgW = t.avgW; metrics.needsW = t.needsW; }
       return { route, metrics, score: score(metrics, o), spec };
