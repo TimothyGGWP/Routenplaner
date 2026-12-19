@@ -72,6 +72,42 @@
     return Math.min(1, over / Math.max(total, 0.1));
   }
   // Anteil von A, der nahe an B liegt (für Varianten-Diversität)
+
+  // Sackgassen/Wendeschleifen aus einer Route schneiden: Punkt-Folgen, die exakt wieder zurückführen
+  // (A-B-C-B-A) oder kleine Schleifen (< loopKm) zum selben Knoten werden entfernt. route: {coords, segs, cum}
+  function trimRoute(route, loopKm = 0.6) {
+    const c = route.coords, n = c.length;
+    if (n < 4) return route;
+    const segOf = new Array(n).fill(0);
+    (route.segs || []).forEach((s, si) => { for (let i = s.from + 1; i <= s.to; i++) segOf[i] = si; });
+    const key = p => Math.round(p[0] * 1e6) + ',' + Math.round(p[1] * 1e6);
+    const st = [], km = [];       // Stapel mit Originalindizes, kumulierte km auf dem Stapel
+    let removed = 0;
+    for (let i = 0; i < n; i++) {
+      const k = key(c[i]);
+      if (st.length >= 2 && key(c[st[st.length - 2]]) === k) { st.pop(); km.pop(); removed++; continue; }   // Umkehr
+      let cut = -1;
+      for (let j = st.length - 3; j >= Math.max(0, st.length - 80); j--) {
+        if (km[km.length - 1] - km[j] > loopKm) break;
+        if (key(c[st[j]]) === k) { cut = j; break; }
+      }
+      if (cut >= 0) { removed += st.length - 1 - cut; st.length = cut + 1; km.length = cut + 1; continue; }
+      km.push(st.length ? km[km.length - 1] + haversine(c[st[st.length - 1]], c[i]) : 0);
+      st.push(i);
+    }
+    if (!removed) return route;
+    const coords = st.map(i => c[i]), cum = cumulative(coords), segs = [];
+    if (route.segs && route.segs.length) {
+      for (let k = 1; k < st.length; k++) {
+        const si = segOf[st[k]], last = segs[segs.length - 1];
+        if (last && last.si === si && last.to === k - 1) last.to = k;
+        else segs.push({ si, from: k - 1, to: k });
+      }
+      segs.forEach(s => { const o = route.segs[s.si]; s.tags = o.tags; s.cls = o.cls; s.dist = (cum[s.to] - cum[s.from]) * 1000; delete s.si; });
+    }
+    return { coords, segs, cum, lengthKm: cum[cum.length - 1], trimmedKm: route.cum[n - 1] - cum[cum.length - 1] };
+  }
+
   function similarity(a, cumA, b, cumB, cellM = 200) {
     const cellDeg = cellM / 111320, cosLat = Math.cos(rad(a[0][1]));
     const set = new Set();
@@ -158,7 +194,7 @@
     };
   }
 
-  const api = { haversine, destination, bearing, cumulative, ascent, sampleEvery, selfOverlap, resample, backtracks, similarity, toGPX, mulberry32, rad, deg };
+  const api = { haversine, destination, bearing, cumulative, ascent, sampleEvery, selfOverlap, resample, backtracks, similarity, trimRoute, toGPX, mulberry32, rad, deg };
   root.RP = root.RP || {}; root.RP.geo = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

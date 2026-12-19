@@ -8,16 +8,19 @@
   };
   const DIFF_HINT = ['', '1 – nur Asphalt', '2 – fester Schotter / Feinsplitt', '3 – Schotter, Waldwege (typisch Gravel)', '4 – grob, Erde, holprig', '5 – sehr schwer: Sand, Matsch, Trail'];
 
-  const CFG = Object.assign({ brouter: 'https://brouter.de/brouter', concurrency: 2, candidates: 6, profiles: { road: ['fastbike', 'fastbike-verylowtraffic', 'fastbike-verylowtraffic'], gravel: 'gravel' } }, window.RP_CONFIG || {});
-  const setUrl = () => { $('brouterUrl').value = CFG.brouter; $('profInfo').textContent = 'Profile: Rennrad ' + [...new Set(CFG.profiles.road)].join(' / ') + ' · Gravel ' + CFG.profiles.gravel; };
-  setUrl(); window.addEventListener('pageshow', setUrl); window.addEventListener('load', () => setTimeout(setUrl, 50));
-  const S = { mode: 'road', pace: 'speed', goal: 'km', terrain: 'wavy', color: 'surf', start: null, variants: [], sel: 0, poiCats: new Set(['water', 'fuel']), poiMarkers: [], abort: null, hover: null };
+  const CFG = Object.assign({ brouter: 'https://brouter.de/brouter', concurrency: 2, candidates: 6 }, window.RP_CONFIG || {});
+  // eigene Profile (server/brouter-profiles); Standardprofile als Ersatz, falls der Server sie (noch) nicht hat
+  const LEGACY = { road: ['fastbike', 'fastbike-verylowtraffic', 'fastbike-verylowtraffic'], gravel: 'gravel' };
+  const setUrl = () => { $('brouterUrl').value = CFG.brouter; $('profInfo').textContent = 'Profile: Rennrad „rennrad“ (kein Schotter) · Gravel „gravel-plus“' + (S && S.legacy ? ' – Server hat sie noch nicht, Ersatz: fastbike / gravel' : ''); };
+  window.addEventListener('pageshow', setUrl); window.addEventListener('load', () => setTimeout(setUrl, 50));
+  var S; S = { legacy: false, mode: 'road', pace: 'speed', goal: 'km', terrain: 'wavy', color: 'surf', start: null, variants: [], sel: 0, poiCats: new Set(['water', 'fuel']), poiMarkers: [], abort: null, hover: null };
+  setUrl();
 
   // ---------- Einstellungen speichern ----------
-  const FIELDS = ['km', 'hh', 'mm', 'bearing', 'traffic', 'sidepathRoad', 'maxDiff', 'maxAsphalt', 'sidepathGravel', 'speedRoad', 'speedGravel', 'watts', 'riderKg', 'bikeKg'];
+  const FIELDS = ['km', 'hh', 'mm', 'bearing', 'traffic', 'sidepathRoad', 'maxDiff', 'maxAsphalt', 'sidepathGravel', 'speedRoad', 'speedGravel', 'watts', 'riderKg', 'bikeKg', 'position'];
   function save() {
     try {
-      const o = { mode: S.mode, pace: S.pace, goal: S.goal, terrain: S.terrain, poi: [...S.poiCats], start: S.start, f: {} };
+      const o = { mode: S.mode, pace: S.pace, goal: S.goal, terrain: S.terrain, poi: [...S.poiCats], start: S.start, wx: $('useWeather').checked, f: {} };
       FIELDS.forEach(id => o.f[id] = $(id).value);
       localStorage.setItem('rp-settings-v2', JSON.stringify(o));
     } catch (e) {}
@@ -28,6 +31,7 @@
       S.mode = o.mode || S.mode; S.pace = o.pace || S.pace; S.goal = o.goal || S.goal; S.terrain = o.terrain || S.terrain; S.poiCats = new Set(o.poi || [...S.poiCats]);
       Object.entries(o.f || {}).forEach(([k, v]) => { if ($(k)) $(k).value = v; });
       if (o.start) S.start = o.start;
+      if (o.wx === false) $('useWeather').checked = false;
     } catch (e) {}
   }
 
@@ -55,15 +59,16 @@
     $('speedRoad').classList.toggle('hidden', S.mode !== 'road');
     $('speedGravel').classList.toggle('hidden', S.mode !== 'gravel');
     const r = getRider(), vt = physics.typicalKmh(r, S.mode, generator.TERRAIN[S.terrain].mid);
-    $('paceHint').textContent = S.pace === 'power' ? `≈ ${vt.toFixed(1)} km/h im ${generator.TERRAIN[S.terrain].label}en Gelände (flach ca. ${physics.typicalKmh(r, S.mode, 0).toFixed(1)} km/h)` : 'Ø-Geschwindigkeit ohne Pausen';
+    $('paceHint').textContent = S.pace === 'power' ? `≈ ${vt.toFixed(1)} km/h im ${generator.TERRAIN[S.terrain].label}en Gelände (flach ca. ${physics.typicalKmh(r, S.mode, 0).toFixed(1)} km/h)` : 'Ø-Geschwindigkeit ohne Pausen, bei Windstille (Wind wird mit der Startzeit eingerechnet)';
     $('goalHint').textContent = S.goal === 'time' ? `≈ ${targetKm().toFixed(0)} km Zielstrecke` : '';
   }
   function getRider(mode) {
     mode = mode || S.mode;
     const num = (id, d) => (+$(id).value > 0 ? +$(id).value : d);
+    const base = { riderKg: num('riderKg', 75), bikeKg: num('bikeKg', 9), pos: $('position').value || 'hoods' };
     return S.pace === 'power'
-      ? { kind: 'power', watts: num('watts', 180), riderKg: num('riderKg', 75), bikeKg: num('bikeKg', 10) }
-      : { kind: 'speed', kmh: num(mode === 'road' ? 'speedRoad' : 'speedGravel', 25), riderKg: num('riderKg', 75), bikeKg: num('bikeKg', 10) };
+      ? Object.assign({ kind: 'power', watts: num('watts', 180) }, base)
+      : Object.assign({ kind: 'speed', kmh: num(mode === 'road' ? 'speedRoad' : 'speedGravel', 25) }, base);
   }
   const targetHours = () => Math.max(0.5, (+$('hh').value || 0) + (+$('mm').value || 0) / 60);
   function targetKm() {
@@ -123,9 +128,80 @@
 
   // ---------- Generieren ----------
   function profileName() {
-    if (S.mode === 'gravel') return CFG.profiles.gravel;
-    return CFG.profiles.road[+$('traffic').value] || CFG.profiles.road[0];
+    if (S.mode === 'gravel') {
+      const af = 1 + (100 - +$('maxAsphalt').value) / 100 * 2, sp = $('sidepathGravel').value === 'avoid' ? 1 : 0;
+      return `plus/gravel-plus?asphalt_factor=${af.toFixed(2)}&sidepath_penalty=${sp}`;
+    }
+    const tr = [0.1, 0.5, 1][+$('traffic').value] ?? 0.5, sp = { avoid: 1.5, neutral: 0, prefer: -0.2 }[$('sidepathRoad').value] ?? 1;
+    return `plus/rennrad?consider_traffic=${tr}&sidepath_penalty=${sp}`;
   }
+  const legacyOf = prof => prof.includes('gravel') ? LEGACY.gravel : LEGACY.road[+$('traffic').value] || 'fastbike';
+  async function routeWithFallback(base, ll, prof, signal) {
+    if (S.legacy) return brouter.route(base, ll, legacyOf(prof), signal);
+    try { return await brouter.route(base, ll, prof, signal); }
+    catch (e) {
+      if (signal && signal.aborted) throw e;
+      if (!/nicht vorhanden|ParseException|profile|HTTP 500/i.test(e.message)) throw e;
+      S.legacy = true; setUrl();
+      return brouter.route(base, ll, legacyOf(prof), signal);
+    }
+  }
+
+  // ---------- Startzeit & Wetter (Open-Meteo) ----------
+  const pad = n => String(n).padStart(2, '0');
+  const localInput = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  function defaultStart() {
+    const v = $('startTime').value, d = v ? new Date(v) : null;
+    if (d && d.getTime() > Date.now() - 3600e3) return;
+    const n = new Date(); n.setMinutes(0, 0, 0); n.setHours(n.getHours() + 1); $('startTime').value = localInput(n);
+  }
+  const startUnix = () => Math.floor(new Date($('startTime').value || Date.now()).getTime() / 1000);
+  const wxCache = new Map();
+  async function getWeather(ll) {
+    const key = ll[1].toFixed(1) + ',' + ll[0].toFixed(1), hit = wxCache.get(key);
+    if (hit && Date.now() - hit.at < 30 * 60e3) return hit.wx;
+    const url = `https://api.open-meteo.com/v1/forecast?latitude=${ll[1].toFixed(3)}&longitude=${ll[0].toFixed(3)}` +
+      '&hourly=temperature_2m,wind_speed_10m,wind_direction_10m,wind_gusts_10m,precipitation_probability&daily=sunrise,sunset' +
+      '&wind_speed_unit=ms&timeformat=unixtime&timezone=auto&past_days=1&forecast_days=16';
+    const j = await (await fetch(url)).json();
+    if (!j.hourly) throw new Error(j.reason || 'keine Daten');
+    const h = j.hourly;
+    const wx = { t: h.time, ws: h.wind_speed_10m, wd: h.wind_direction_10m, gust: h.wind_gusts_10m, temp: h.temperature_2m, pp: h.precipitation_probability, sunrise: j.daily.sunrise, sunset: j.daily.sunset };
+    wxCache.set(key, { at: Date.now(), wx });
+    return wx;
+  }
+  async function weatherEnv(ll) {
+    if (!$('useWeather').checked || !ll) return { env: {}, note: '' };
+    try {
+      const wx = await getWeather(ll), t0 = startUnix();
+      if (t0 < wx.t[0] || t0 > wx.t[wx.t.length - 1] - 3600) return { env: {}, note: 'Für diese Startzeit gibt es noch keine Vorhersage (max. 16 Tage) – gerechnet ohne Wind.' };
+      return { env: { wx, t0 }, note: '' };
+    } catch (e) { return { env: {}, note: 'Wetter nicht verfügbar (' + e.message + ') – gerechnet ohne Wind.' }; }
+  }
+  const DIRS = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+  const dirName = d => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
+  const clock = u => { const d = new Date(u * 1000); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+  function reverseRoute(rt) {
+    const n = rt.coords.length, coords = rt.coords.slice().reverse(), cum = geo.cumulative(coords);
+    const segs = rt.segs.map(sg => Object.assign({}, sg, { from: n - 1 - sg.to, to: n - 1 - sg.from })).reverse();
+    return { coords, segs, cum, lengthKm: cum[n - 1] };
+  }
+  function applyTimes(v, env) {
+    const t = physics.rideTime(v.route, v.rider, v.mode, env);
+    Object.assign(v.metrics, { hours: t.hours, avgKmh: t.avgKmh, avgW: t.avgW, needsW: t.needsW, headwind: t.headwind || 0, calmHours: t.calmHours });
+    v.env = env; v.revGain = 0;
+    if (env.wx) v.revGain = t.hours - physics.rideTime(reverseRoute(v.route), v.rider, v.mode, env).hours;
+  }
+  async function recalc() {
+    defaultStart();
+    const { env, note } = await weatherEnv(S.start);
+    $('weatherHint').textContent = note || (env.wx ? 'Wind, Temperatur und Ankunftszeit werden aus der Vorhersage berechnet.' : '');
+    if (!S.variants.length) return;
+    S.variants.forEach(v => { v.rider = getRider(v.mode); applyTimes(v, env); });
+    renderResults();
+  }
+  let recalcT = null;
+  const recalcSoon = () => { clearTimeout(recalcT); recalcT = setTimeout(recalc, 300); };
   async function go() {
     if (S.abort) { S.abort.abort(); return; }
     if (!S.start) return;
@@ -133,7 +209,9 @@
     $('go').textContent = 'Abbrechen'; $('go').disabled = false;
     $('progress').style.color = ''; $('progress').textContent = 'Berechne …';
     const base = CFG.brouter.replace(/\/$/, '');
+    defaultStart();
     const mode = S.mode, rider = getRider(mode), profile = profileName();
+    const { env, note } = await weatherEnv(S.start); $('weatherHint').textContent = note;
     const opts = {
       start: S.start, distanceKm: targetKm(), targetHours: S.goal === 'time' ? targetHours() : null, terrain: S.terrain, mode, profile,
       bearing: $('bearing').value === '' ? null : +$('bearing').value, signal: S.abort.signal, candidates: CFG.candidates,
@@ -143,11 +221,12 @@
     };
     try {
       const res = await generator.generate(opts, {
-        route: (ll, prof, signal) => brouter.route(base, ll, prof, signal),
-        timeFn: r => physics.rideTime(r, rider, mode),
+        route: (ll, prof, signal) => routeWithFallback(base, ll, prof, signal),
+        timeFn: r => physics.rideTime(r, rider, mode, env),
         onProgress: (d, t) => $('progress').textContent = `Berechne Kandidaten ${d}/${t} …`, concurrency: CFG.concurrency
       });
-      S.variants = res.variants.map(v => ({ ...v, pois: null, mode, profile, rider })); S.sel = 0;
+      S.variants = res.variants.map(v => ({ ...v, pois: null, mode, profile: S.legacy ? legacyOf(profile) : profile, rider })); S.sel = 0;
+      S.variants.forEach(v => applyTimes(v, env));
       $('progress').textContent = `${res.variants.length} Variante(n) gefunden` + (res.failed ? ` (${res.failed} von ${res.total} Kandidaten nicht routbar)` : '');
       draw(true);
     } catch (e) {
@@ -194,15 +273,47 @@
     });
     const m = S.variants[S.sel].metrics, sh = m.share, pc = x => Math.round(x * 100) + ' %';
     const v = S.variants[S.sel];
-    $('meta').textContent = `${v.mode === 'road' ? 'Rennrad' : 'Gravel'} · BRouter-Profil „${v.profile}“ · ` + (v.rider.kind === 'power' ? `${v.rider.watts} W, ${v.rider.riderKg}+${v.rider.bikeKg} kg` : `Ø ${v.rider.kmh} km/h`);
+    $('meta').textContent = `${v.mode === 'road' ? 'Rennrad' : 'Gravel'} · BRouter-Profil „${v.profile.split('?')[0].replace('plus/', '')}“ · ` + (v.rider.kind === 'power' ? `${v.rider.watts} W, ${v.rider.riderKg}+${v.rider.bikeKg} kg` : `Ø ${v.rider.kmh} km/h bei Windstille`);
+    renderWeather(v);
+    const surfItems = v.mode === 'road'
+      ? [[pc(sh.cobble), 'Pflaster']].concat(sh.gravel + sh.unpaved > 0.002 ? [[pc(sh.gravel + sh.unpaved), '⚠ unbefestigt']] : [])
+      : [[pc(sh.paved + sh.cobble), 'Asphalt/Pflaster'], [pc(sh.gravel + sh.unpaved), 'Schotter/Natur']];
     const items = [
       [m.km.toFixed(1) + ' km', 'Länge'], [Math.round(m.up) + ' m', 'Anstieg'], [m.apk.toFixed(1) + ' m/km', 'Steigung ø'],
       ['≈ ' + fmtH(m.hours), 'Fahrzeit'], [m.avgKmh.toFixed(1) + ' km/h', 'Ø-Tempo'], ['≈ ' + Math.round(m.avgW) + ' W', 'Ø-Leistung'],
-      [pc(sh.paved + sh.cobble), 'Asphalt/Pflaster'], [pc(sh.gravel + sh.unpaved), 'Schotter/Natur'],
+      ...surfItems,
       [pc(sh.main), 'Hauptstraße'], [pc(sh.sidepath), 'Radweg an Straße'], [m.backKm.toFixed(1) + ' km', 'Hin & zurück'], [pc(m.overlap), 'Doppelt befahren']
     ];
     $('stats').innerHTML = items.map(([a, b]) => `<div><b>${a}</b><span>${b}</span></div>`).join('');
   }
+
+  function renderWeather(v) {
+    const el = $('weatherLine'), env = v.env || {}, box = $('reverseBox'), badge = $('windBadge');
+    el.classList.remove('warn');
+    if (!env.wx) { el.textContent = ''; box.classList.add('hidden'); badge.classList.add('hidden'); return; }
+    const wx = env.wx, t0 = env.t0, t1 = t0 + v.metrics.hours * 3600, w = physics.wxAt(wx, t0);
+    let pp = 0, gust = 0;
+    wx.t.forEach((t, i) => { if (t >= t0 - 1800 && t <= t1 + 1800) { pp = Math.max(pp, wx.pp[i] || 0); gust = Math.max(gust, wx.gust[i] || 0); } });
+    const ss = wx.sunset.find(x => x > t0 - 12 * 3600 && new Date(x * 1000).toDateString() === new Date(t0 * 1000).toDateString());
+    const hw = v.metrics.headwind * 3.6, parts = [
+      `🌬 Wind ${Math.round(w.ws * 3.6)} km/h aus ${dirName(w.wd)}` + (gust > w.ws * 1.4 ? `, Böen bis ${Math.round(gust * 3.6)}` : ''),
+      `${Math.round(w.temp)} °C`, `Regen ${pp} %`,
+      `Ø ${hw >= 0 ? 'Gegenwind' : 'Rückenwind'} ${Math.abs(hw).toFixed(0)} km/h`,
+      `Ankunft ≈ ${clock(t1)}`
+    ];
+    if (v.metrics.calmHours) parts.push(`(${v.metrics.hours > v.metrics.calmHours ? '+' : '−'}${Math.abs(Math.round((v.metrics.hours - v.metrics.calmHours) * 60))} min durch Wind)`);
+    if (ss) { parts.push(`Sonnenuntergang ${clock(ss)}`); if (t1 > ss) { el.classList.add('warn'); parts.push('⚠ Ankunft nach Sonnenuntergang'); } }
+    el.textContent = parts.join(' · ');
+    if (v.revGain > 2 / 60) { box.classList.remove('hidden'); $('reverseBtn').textContent = `↻ Andersherum fahren: ca. ${Math.round(v.revGain * 60)} min schneller (Gegenwind zuerst)`; }
+    else box.classList.add('hidden');
+    badge.classList.remove('hidden'); $('windArrow').style.transform = `rotate(${(w.wd + 180) % 360}deg)`;
+    $('windTxt').textContent = `${Math.round(w.ws * 3.6)} km/h aus ${dirName(w.wd)} · ${clock(t0)}`;
+  }
+  $('reverseBtn').onclick = () => {
+    const v = S.variants[S.sel]; if (!v) return;
+    v.route = reverseRoute(v.route); v.pois = null; v.metrics = Object.assign(generator.summarize(v.route), { hours: 0 });
+    applyTimes(v, v.env || {}); draw();
+  };
 
   // ---------- Höhenprofil ----------
   function chartData() {
@@ -259,15 +370,17 @@
       if (S.variants[S.sel] !== v) return;
       v.pois.forEach(p => {
         const el = document.createElement('div'); el.className = 'poi'; el.textContent = pois.CATS[p.cat].emoji;
-        const pop = new maplibregl.Popup({ offset: 14 }).setDOMContent(Object.assign(document.createElement('div'), { textContent: `${p.name} · km ${p.km.toFixed(1)} · ${p.offM} m abseits` }));
+        const oh = p.tags && p.tags.opening_hours ? ` · ${p.tags.opening_hours}` : '';
+        const pop = new maplibregl.Popup({ offset: 14 }).setDOMContent(Object.assign(document.createElement('div'), { textContent: `${pois.CATS[p.cat].label}: ${p.name} · km ${p.km.toFixed(1)} · ${p.offM} m abseits${oh}` }));
         S.poiMarkers.push(new maplibregl.Marker({ element: el }).setLngLat([p.lon, p.lat]).setPopup(pop).addTo(map));
       });
       const cnt = c => v.pois.filter(p => p.cat === c).length, lines = [];
       cats.forEach(c => lines.push(`${pois.CATS[c].emoji} ${cnt(c)}`));
       const supply = cats.filter(c => ['water', 'shop', 'cafe', 'fuel'].includes(c));
       if (supply.length) { const g = pois.longestGap(v.pois, v.route.lengthKm, supply); lines.push(`längste Strecke ohne ${supply.map(c => pois.CATS[c].label).join('/')}: ${g.km.toFixed(0)} km (km ${g.from.toFixed(0)}–${g.to.toFixed(0)})`); }
+      if (v.pois.source === 'overpass') lines.push('(Quelle: Overpass – eigene POI-Daten auf dem Server noch nicht fertig)');
       $('poiInfo').textContent = lines.join(' · ');
-    } catch (e) { $('poiInfo').textContent = 'POIs konnten nicht geladen werden: ' + e.message; }
+    } catch (e) { $('poiInfo').textContent = 'POIs gerade nicht verfügbar (' + e.message + '). Die eigenen POI-Daten werden auf dem Server noch erstellt.'; }
   }
   Object.entries(pois.CATS).forEach(([k, c]) => {
     const el = document.createElement('span'); el.className = 'chip'; el.dataset.c = k; el.textContent = `${c.emoji} ${c.label}`;
@@ -289,5 +402,8 @@
   bindSeg('modeSeg', 'mode', clearResults); bindSeg('paceSeg', 'pace'); bindSeg('goalSeg', 'goal'); bindSeg('terrainSeg', 'terrain');
   bindSeg('colorSeg', 'color', () => S.variants.length && draw());
   FIELDS.forEach(id => $(id).addEventListener('input', () => { sync(); save(); }));
-  sync();
+  ['startTime', 'useWeather', 'position', 'riderKg', 'bikeKg', 'watts', 'speedRoad', 'speedGravel'].forEach(id => $(id).addEventListener('change', () => { save(); recalcSoon(); }));
+  $('paceSeg').addEventListener('click', recalcSoon);
+  defaultStart();
+  sync(); recalc();
 })();

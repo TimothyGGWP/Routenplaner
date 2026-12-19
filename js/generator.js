@@ -34,10 +34,11 @@
     const t = TERRAIN[o.terrain];
     const out = m.apk < t.min ? t.min - m.apk : m.apk > t.max ? m.apk - t.max : 0;
     s += out / 4;
-    s += m.overlap * 8 + m.backKm * 3;
+    const spurs = (m.spurs || []).filter(sp => sp.lengthKm >= 0.15 && sp.lengthKm < 4).length;
+    s += m.overlap * 8 + m.backKm * 6 + spurs * 4;
     const sh = m.share, p = o.prefs || {};
     if (o.mode === 'road') {
-      s += (sh.unpaved + sh.gravel) * 10 + sh.cobble * 4 + (p.minSurface === 'mid' ? 0 : sh.unknown * 0);
+      s += (sh.unpaved + sh.gravel) * 200 + sh.cobble * 4;   // Schotter ist beim Rennrad tabu
       s += sh.main * 6 + sh.minor * (p.traffic >= 2 ? 3 : p.traffic >= 1 ? 1.5 : 0.5);
       if (p.sidepath === 'avoid') s += sh.sidepath * 8;
       else if (p.sidepath === 'prefer') s -= sh.sidepath * 3;
@@ -110,7 +111,7 @@
       for (let it = 0; it < 4; it++) {
         if (o.signal && o.signal.aborted) throw new Error('abgebrochen');
         const wps = waypoints(o.start, o.distanceKm, spec, scale);
-        route = await deps.route([o.start, ...wps, o.start], o.profile, o.signal);
+        route = geo.trimRoute(await deps.route([o.start, ...wps, o.start], o.profile, o.signal));   // Sackgassen direkt herausschneiden
         // Sackgassen-Reparatur: Zwischenpunkt, an dem die Route hinein- und wieder herausfährt, verschieben
         const spurs = geo.backtracks(route.coords, route.cum).spurs.filter(sp => sp.lengthKm >= 0.15 && sp.lengthKm < 4);   // lange "Spuren" = gemeinsame Start-/Ziel-Straße, nicht reparierbar
         if (spurs.length && fixes < 2) {

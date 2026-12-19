@@ -7,6 +7,11 @@
 	handle /brouter* {
 		reverse_proxy brouter:17777
 	}
+	handle /pois/* {
+		root * /srv
+		header Cache-Control "public, max-age=86400"
+		file_server
+	}
 	handle /config.js {
 		root * /srv/conf
 		file_server

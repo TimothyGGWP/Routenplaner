@@ -1,4 +1,4 @@
-:root{--bg:#fff;--fg:#1c2530;--mute:#6b7785;--line:#dde3ea;--acc:#1f7a4d;--acc2:#e8f4ee}
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c2530;--mute:#6b7785;--line:#dde3ea;--acc:#1f7a4d;--acc2:#e8f4ee}
 @media (prefers-color-scheme:dark){:root{--bg:#171c22;--fg:#e6ebf0;--mute:#98a3af;--line:#2c353f;--acc:#3fb37c;--acc2:#1d2e26}}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0;font:14px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
@@ -55,3 +55,11 @@ summary{cursor:pointer;color:var(--mute)}
   #main{height:50%}
   #results{max-height:60%}
 }
+
+input[type=datetime-local]{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+label.check{font-weight:400;display:flex;gap:6px;align-items:center;margin:8px 0 0;font-size:13px}
+#windBadge{position:absolute;top:10px;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+#windArrow{display:inline-block;font-size:20px;line-height:1;color:var(--acc)}
+#reverseBox{margin:6px 0}
+#reverseBox button{border-color:var(--acc)}
+#weatherLine.warn{color:#d62828}

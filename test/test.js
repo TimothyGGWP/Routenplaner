@@ -93,5 +93,23 @@ let v0;
   const rep = await gen.generate({ start, distanceKm: 60, terrain: 'wavy', bearing: null, mode: 'road', profile: 'fastbike', prefs: {}, seed: 11 }, { route: async (ll, pr) => { calls2++; return fakeRoute(ll, pr, bad); }, concurrency: 3 });
   console.log('Reparatur: beste Variante backKm', rep.variants[0].metrics.backKm.toFixed(2), '| Spuren', rep.variants.map(v => v.metrics.spurs.length).join(','), '| Router-Aufrufe', calls2);
   assert(rep.variants[0].metrics.backKm < 0.2, 'beste Variante ohne Sackgasse');
+  // 12) Sackgasse aus der Geometrie schneiden (mit Segmenten), Wendeschleife am Ende
+  const cumS = geo.cumulative(withSpur), segsS = [{ from: 0, to: 40, cls: { surf: 'paved' } }, { from: 40, to: 71, cls: { surf: 'gravel' } }, { from: 71, to: withSpur.length - 1, cls: { surf: 'paved' } }];
+  const trm = geo.trimRoute({ coords: withSpur, cum: cumS, segs: segsS, lengthKm: cumS[cumS.length - 1] });
+  assert(trm.coords.length === lineE.length, "getrimmt auf Grundlinie: " + trm.coords.length);
+  assert(Math.abs(trm.lengthKm - geo.cumulative(lineE)[80]) < 0.01 && trm.trimmedKm > 1.4, 'Länge nach Trim');
+  assert(trm.segs.every(sg => sg.cls.surf === "paved") && trm.segs[trm.segs.length - 1].to === trm.coords.length - 1, 'Segmente neu zugeordnet');
+  const loopPts = [[9.74, 52.3005, 100], [9.7405, 52.3008, 100], [9.7400, 52.3011, 100], [9.7395, 52.3008, 100], [9.74, 52.3005, 100]];
+  const withLoop = lineE.slice(0, 41).concat(loopPts.slice(0, 1), loopPts.slice(1, 4), loopPts.slice(4), [lineE[40]], lineE.slice(41));
+  const tl = geo.trimRoute({ coords: withLoop, cum: geo.cumulative(withLoop), segs: [] });
+  assert(tl.coords.length === lineE.length, 'Wendeschleife entfernt: ' + tl.coords.length);
+  assert(geo.trimRoute({ coords: lineE, cum: geo.cumulative(lineE), segs: [] }).coords === lineE, 'saubere Route unverändert');
+  // 13) Wind: Hin- und Rückweg mit Wind ist langsamer als windstill
+  const loopP = []; for (let i = 0; i < 400; i++) loopP.push({ dx: 100, g: 0, surf: 'paved', brg: i < 200 ? 270 : 90, z: 50 });
+  const ridWind = { kind: 'power', watts: 200, riderKg: 80, bikeKg: 8 };
+  const wx = { t: [0, 36000], ws: [6, 6], wd: [270, 270], temp: [10, 10] };
+  const tw = phy.timeForProfile(loopP, 40, ridWind, 'road', { wx, t0: 0 }), tc = phy.timeForProfile(loopP, 40, ridWind, 'road', { tempC: 10 });
+  console.log('Wind 6 m/s hin/zurück:', tw.avgKmh.toFixed(1), 'km/h statt', tc.avgKmh.toFixed(1));
+  assert(tw.hours > tc.hours * 1.02, 'Wind kostet Zeit');
   console.log('Alle Tests OK');
 })().catch(e => { console.error('FEHLER', e); process.exit(1); });

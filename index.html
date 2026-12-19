@@ -48,10 +48,23 @@
       </div>
       <div id="pacePower" class="hidden">
         <div class="row"><input id="watts" type="number" min="60" max="500" value="180"><span>W Ø-Leistung</span></div>
-        <div class="row" style="margin-top:6px"><input id="riderKg" type="number" min="40" max="150" value="75"><span>kg Fahrer</span></div>
-        <div class="row" style="margin-top:6px"><input id="bikeKg" type="number" min="5" max="40" step="0.5" value="10"><span>kg Rad + Gepäck</span></div>
+      </div>
+      <div class="row" style="margin-top:6px"><input id="riderKg" type="number" min="40" max="150" value="75"><span>kg Fahrer</span><input id="bikeKg" type="number" min="5" max="40" step="0.5" value="9"><span>kg Rad</span></div>
+      <div class="field">Sitzposition
+        <select id="position">
+          <option value="hoods" selected>Oberlenker / Bremsgriffe</option>
+          <option value="drops">Unterlenker</option>
+          <option value="upright">aufrecht</option>
+        </select>
       </div>
       <div class="hint" id="paceHint"></div>
+    </section>
+
+    <section>
+      <label>Startzeit</label>
+      <input id="startTime" type="datetime-local">
+      <label class="check"><input id="useWeather" type="checkbox" checked> Wind &amp; Temperatur berücksichtigen</label>
+      <div class="hint" id="weatherHint"></div>
     </section>
 
     <section>
@@ -122,15 +135,18 @@
       <div class="hint" id="profInfo"></div>
     </details>
     <p class="foot">Karten © OpenStreetMap-Mitwirkende · Routing: BRouter · POIs: Overpass</p>
-    <p class="foot">Version: Auto-Update aktiv · 19.12. 17:50</p>
+    <p class="foot">Wetter: Open-Meteo</p>
   </aside>
 
   <main id="main">
     <div id="map"></div>
     <div id="legend"></div>
+    <div id="windBadge" class="hidden"><span id="windArrow">↑</span><b id="windTxt"></b></div>
     <div id="results" class="hidden">
       <div id="variants"></div>
       <div id="meta" class="hint"></div>
+      <div id="weatherLine" class="hint"></div>
+      <div id="reverseBox" class="hidden"><button id="reverseBtn"></button></div>
       <div id="stats"></div>
       <div id="chartWrap"><canvas id="chart"></canvas><div id="chartTip"></div></div>
       <div id="poiInfo" class="hint"></div>

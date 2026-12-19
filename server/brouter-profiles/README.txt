@@ -1,0 +1,1 @@
+Eigene BRouter-Profile. Werden im Container nach /profiles2/plus eingebunden und als profile=plus/<name> angefragt (lookups.dat kommt aus dem BRouter-Image). Abgeleitet von misc/profiles2 (BRouter, MIT).

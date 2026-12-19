@@ -50,8 +50,8 @@
     if (SMOOTH[tags.smoothness]) d = Math.max(d, SMOOTH[tags.smoothness]);
     if (tags['mtb:scale'] != null && !isNaN(+tags['mtb:scale'])) d = Math.max(d, 3 + Math.min(2, +tags['mtb:scale']));
     if (surf === 'paved' && !SMOOTH[tags.smoothness]) d = 1;
-    // straßenbegleitender Radweg (OSM: is_sidepath=yes)
-    const sidepath = (h === 'cycleway' || h === 'path' || h === 'footway') && tags.is_sidepath === 'yes';
+    // straßenbegleitender Rad-/Gehweg (BRouter liefert is_sidepath nicht; footway=sidewalk und Benutzungspflicht schon)
+    const sidepath = ((h === 'cycleway' || h === 'path' || h === 'footway') && (tags.is_sidepath === 'yes' || tags.footway === 'sidewalk')) || tags.bicycle === 'use_sidepath';
     return { surf, road: rc, diff: Math.min(5, d), sidepath };
   }
 
@@ -97,8 +97,12 @@
 
   async function route(base, lonlats, profile, signal, fetchFn) {
     const f = fetchFn || fetch;
+    // "name?k=v&k=v" -> profile=name&profile:k=v (Profil-Parameter, z. B. Verkehr/Radwege)
+    const [pname, pq] = String(profile).split('?');
+    const extra = pq ? pq.split('&').filter(Boolean).map(kv => { const [k, v] = kv.split('='); return '&profile:' + encodeURIComponent(k) + '=' + encodeURIComponent(v); }).join('') : '';
     const url = base + '?lonlats=' + encodeURIComponent(lonlats.map(p => p[0].toFixed(6) + ',' + p[1].toFixed(6)).join('|')) +
-      '&profile=' + encodeURIComponent(profile) + '&alternativeidx=0&format=geojson';
+      '&profile=' + encodeURIComponent(pname) + extra + '&alternativeidx=0&format=geojson';
+    profile = pname;
     // bis zu 3 Versuche bei Netzwerkfehlern, Überlast (429) oder Serverfehlern (5xx)
     let text = '', res;
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -106,7 +110,7 @@
         res = await f(url, { signal });
         text = await res.text();
         const busy = /watchdog/i.test(text);   // Server überlastet: Anfrage wurde abgebrochen -> kurz warten, nochmal
-        if (res.ok || (res.status < 500 && res.status !== 429 && !busy)) break;
+        if (res.ok || (res.status < 500 && res.status !== 429 && !busy) || res.status === 500) break;   // 500 = Profil/Daten fehlen: Wiederholen bringt nichts
         if (busy) { await new Promise(r => setTimeout(r, 600 + Math.random() * 1200)); continue; }
       } catch (e) {
         if (signal && signal.aborted) throw e;

@@ -13,7 +13,7 @@ command -v git >/dev/null || (apt-get update -qq && apt-get install -y -qq git)
 command -v cron >/dev/null || (apt-get update -qq && apt-get install -y -qq cron)
 cd /opt/planner
 mkdir -p conf
-echo "window.RP_CONFIG = { brouter: '/brouter', concurrency: 3, candidates: 6, profiles: { road: ['fastbike', 'fastbike-verylowtraffic', 'fastbike-verylowtraffic'], gravel: 'gravel' } };" > conf/config.js
+echo "window.RP_CONFIG = { brouter: '/brouter', concurrency: 3, candidates: 6 };" > conf/config.js
 if [ ! -d www/.git ]; then
   rm -rf www.old
   if [ -d www ]; then mv www www.old; fi

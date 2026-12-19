@@ -4,6 +4,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./segments4:/segments4:ro
+      - ./www/server/brouter-profiles:/profiles2/plus:ro
     environment:
       JAVA_OPTS: "-Xmx1800M -Xms256M -DmaxRunningTime=120 -DuseRFCMimeType=false"
       MAXTHREADS: "6"
@@ -19,8 +20,21 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./www:/srv/www:ro
       - ./conf:/srv/conf:ro
+      - ./pois:/srv/pois:ro
       - caddy_data:/data
       - caddy_config:/config
+  pois:
+    # baut einmal (und dann monatlich) POI-Kacheln aus OpenStreetMap für Deutschland + Mallorca
+    image: debian:bookworm-slim
+    restart: unless-stopped
+    command: ["sh", "/srv/www/server/build-pois.sh"]
+    environment:
+      POI_REGIONS: "germany mallorca"
+    volumes:
+      - ./www:/srv/www:ro
+      - ./pois:/pois
+      - poi_work:/work
 volumes:
+  poi_work:
   caddy_data:
   caddy_config:
