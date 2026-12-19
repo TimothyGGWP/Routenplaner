@@ -144,8 +144,7 @@
 
   <main id="main">
     <div id="map"></div>
-    <div id="legend"></div>
-    <div id="windBadge" class="hidden"><span id="windArrow">↑</span><b id="windTxt"></b></div>
+    <div id="mapTL"><div id="legend"></div><div id="windBadge" class="hidden"><span id="windArrow">↑</span><b id="windTxt"></b></div></div>
     <div id="results" class="hidden">
       <div id="variants"></div>
       <div id="meta" class="hint"></div>
@@ -153,12 +152,13 @@
       <div id="reverseBox" class="hidden"><button id="reverseBtn"></button></div>
       <div class="row editbar"><button id="undoBtn" disabled>↶ Rückgängig</button><span class="hint" id="editHint">Route anpassen: Linie mit der Maus ziehen · Klick auf die Karte oder ein POI fügt einen Punkt hinzu · weiße Punkte verschieben oder anklicken zum Entfernen</span></div>
       <div id="stats"></div>
+      <button id="chartToggle" class="linkbtn">▾ Höhenprofil</button>
       <div id="chartWrap"><canvas id="chart"></canvas><div id="chartTip"></div></div>
       <div class="row poibar"><button id="poiToggle">🙈 POIs ausblenden</button><div class="chips" id="poiChips2"></div></div>
       <div id="poiInfo" class="hint"></div>
       <div class="row actions">
         <div class="seg small" id="colorSeg"><button data-v="surf" class="on">Belag</button><button data-v="road">Straßentyp</button></div>
-        <button id="gpx">GPX herunterladen</button>
+        <div class="row"><button id="share" class="hidden">📲 An App senden</button><button id="gpx">GPX herunterladen</button></div>
       </div>
     </div>
   </main>

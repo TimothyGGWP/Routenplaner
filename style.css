@@ -45,7 +45,7 @@ summary{cursor:pointer;color:var(--mute)}
 #chartTip{position:absolute;top:2px;left:6px;font-size:12px;color:var(--mute);pointer-events:none}
 .actions{margin-top:8px;justify-content:space-between}
 .actions .seg{margin:0;width:200px}
-#legend{position:absolute;left:10px;top:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;display:none}
+#legend{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:12px;display:none}
 #legend i{display:inline-block;width:14px;height:4px;border-radius:2px;margin:0 5px 1px 8px}
 #legend i:first-child{margin-left:0}
 .poi{font-size:20px;cursor:pointer;filter:drop-shadow(0 1px 1px rgba(0,0,0,.4))}
@@ -68,7 +68,7 @@ summary{cursor:pointer;color:var(--mute)}
 .chips.quick{justify-content:space-between;margin-top:6px}
 .chips.quick .chip{padding:3px 8px;font-size:12px}
 label.check{font-weight:400;display:flex;gap:6px;align-items:center;margin:8px 0 0;font-size:13px}
-#windBadge{position:absolute;top:10px;left:10px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+#windBadge{align-self:flex-start;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:13px;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 #windArrow{display:inline-block;font-size:20px;line-height:1;color:var(--acc)}
 #reverseBox{margin:6px 0}
 #reverseBox button{border-color:var(--acc)}
@@ -96,3 +96,9 @@ label.check{font-weight:400;display:flex;gap:6px;align-items:center;margin:8px 0
 .poibar>button{flex:none;padding:4px 9px;font-size:12px}
 #poiChips2 .chip{padding:3px 8px;font-size:12px}
 #poiChips2.dim{opacity:.4;pointer-events:none}
+#mapTL{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-start;pointer-events:none;max-width:calc(100% - 70px)}
+#mapTL>*{pointer-events:auto}
+.linkbtn{border:0;background:none;padding:2px 0;color:var(--mute);font-size:12px;font-weight:600}
+.linkbtn:hover{color:var(--fg)}
+#chartWrap.collapsed{display:none}
+.via.hoverpt{width:12px;height:12px;border-width:3px;border-color:var(--acc);pointer-events:none;opacity:.9}

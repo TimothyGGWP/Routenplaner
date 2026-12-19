@@ -90,6 +90,7 @@
     map.addLayer({ id: 'alts', type: 'line', source: 'alts', paint: { 'line-color': '#7a8794', 'line-width': 3, 'line-opacity': 0.6 }, layout: { 'line-cap': 'round' } });
     map.addLayer({ id: 'route-case', type: 'line', source: 'route', paint: { 'line-color': '#fff', 'line-width': 8 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
     map.addLayer({ id: 'route', type: 'line', source: 'route', paint: { 'line-color': ['get', 'c'], 'line-width': 5 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });
+    map.addLayer({ id: 'route-hit', type: 'line', source: 'route', paint: { 'line-color': 'rgba(0,0,0,0.01)', 'line-width': 24 }, layout: { 'line-cap': 'round', 'line-join': 'round' } });   // breite, unsichtbare Greiffläche
     // Fahrtrichtung: Pfeile entlang der Route (Bild nach rechts = Linienrichtung)
     const ac = document.createElement('canvas'); ac.width = ac.height = 48; const g = ac.getContext('2d');
     g.lineCap = 'round'; g.lineJoin = 'round';
@@ -104,7 +105,7 @@
     const ll = [e.lngLat.lng, e.lngLat.lat];
     if (!S.variants.length) return setStart(ll);
     if (S.dragged) { S.dragged = false; return; }
-    if (map.queryRenderedFeatures(e.point, { layers: ['route', 'route-case'] }).length) return;
+    if (map.queryRenderedFeatures(e.point, { layers: ['route-hit', 'route', 'route-case'] }).length) return;
     placePopup(ll, '📍 Markierter Ort', `${ll[1].toFixed(5)}, ${ll[0].toFixed(5)}`);
   });
 
@@ -481,10 +482,28 @@
     map.on(touch ? 'touchmove' : 'mousemove', move);
     map.once(touch ? 'touchend' : 'mouseup', up);
   }
-  map.on('mousedown', 'route', e => startLineDrag(e, false));
-  map.on('touchstart', 'route', e => startLineDrag(e, true));
-  map.on('mouseenter', 'route', () => { map.getCanvas().style.cursor = 'grab'; });
-  map.on('mouseleave', 'route', () => { map.getCanvas().style.cursor = ''; });
+  map.on('mousedown', 'route-hit', e => { hideHover(); startLineDrag(e, false); });
+  map.on('touchstart', 'route-hit', e => startLineDrag(e, true));
+  // Griffpunkt zeigt beim Überfahren, wo die Route angefasst wird
+  let hoverPt = null;
+  const hideHover = () => { if (hoverPt) hoverPt.remove(); };
+  map.on('mousemove', 'route-hit', e => {
+    const v = S.variants[S.sel]; if (!v || editing || (e.originalEvent.buttons & 1)) return;
+    if (e.originalEvent.target.closest && e.originalEvent.target.closest('.maplibregl-marker')) return hideHover();
+    const c = v.route.coords[nearestIdx(v.route.coords, [e.lngLat.lng, e.lngLat.lat])];
+    if (!hoverPt) { const el = document.createElement('div'); el.className = 'via hoverpt'; hoverPt = new maplibregl.Marker({ element: el }); }
+    hoverPt.setLngLat([c[0], c[1]]).addTo(map);
+    map.getCanvas().style.cursor = 'grab';
+  });
+  map.on('mouseleave', 'route-hit', () => { map.getCanvas().style.cursor = ''; hideHover(); });
+  // Höhenprofil ein-/ausklappen (wird gemerkt)
+  function setChartOpen(open) {
+    $('chartWrap').classList.toggle('collapsed', !open); $('chartToggle').textContent = (open ? '▾' : '▸') + ' Höhenprofil';
+    try { localStorage.setItem('rp-chart', open ? '1' : '0'); } catch (e) {}
+    if (open && S.variants.length) drawChart();
+  }
+  $('chartToggle').onclick = () => setChartOpen($('chartWrap').classList.contains('collapsed'));
+  try { if (localStorage.getItem('rp-chart') === '0') setChartOpen(false); } catch (e) {}
 
   // ---------- Höhenprofil ----------
   function chartData() {
@@ -578,6 +597,15 @@
     a.href = URL.createObjectURL(new Blob([geo.toGPX(name, v.route.coords)], { type: 'application/gpx+xml' }));
     a.download = name.replace(/\s+/g, '_') + '.gpx'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
+
+  // Handy: GPX über das Teilen-Menü direkt an Wahoo, Komoot & Co. geben
+  function gpxFile() {
+    const v = S.variants[S.sel]; if (!v) return null;
+    const name = `${v.mode === 'road' ? 'Rennrad' : 'Gravel'} ${v.metrics.km.toFixed(0)} km`;
+    return new File([geo.toGPX(name, v.route.coords)], name.replace(/\s+/g, '_') + '.gpx', { type: 'application/gpx+xml' });
+  }
+  try { if (navigator.canShare && navigator.canShare({ files: [new File(['x'], 't.gpx', { type: 'application/gpx+xml' })] })) $('share').classList.remove('hidden'); } catch (e) {}
+  $('share').onclick = async () => { const f = gpxFile(); if (!f) return; try { await navigator.share({ files: [f], title: f.name }); } catch (e) {} };
 
   // ---------- Verdrahtung ----------
   load();
