@@ -107,13 +107,13 @@
     const finals = []; let learned = 1;                 // Umwegfaktor der Region: spätere Kandidaten starten damit
     const tasks = specs.map(spec => async () => {
       let scale = learned, route = null, fixes = 0;
-      for (let it = 0; it < 6; it++) {
+      for (let it = 0; it < 4; it++) {
         if (o.signal && o.signal.aborted) throw new Error('abgebrochen');
         const wps = waypoints(o.start, o.distanceKm, spec, scale);
         route = await deps.route([o.start, ...wps, o.start], o.profile, o.signal);
         // Sackgassen-Reparatur: Zwischenpunkt, an dem die Route hinein- und wieder herausfährt, verschieben
-        const spurs = geo.backtracks(route.coords, route.cum).spurs.filter(sp => sp.lengthKm >= 0.15);
-        if (spurs.length && fixes < 3) {
+        const spurs = geo.backtracks(route.coords, route.cum).spurs.filter(sp => sp.lengthKm >= 0.15 && sp.lengthKm < 4);   // lange "Spuren" = gemeinsame Start-/Ziel-Straße, nicht reparierbar
+        if (spurs.length && fixes < 2) {
           fixes++;
           for (const sp of spurs) {
             let bi = -1, bd = 0.9;
@@ -126,7 +126,7 @@
           continue;
         }
         const ratio = (o.targetHours && deps.timeFn) ? o.targetHours / deps.timeFn(route).hours : o.distanceKm / route.lengthKm;
-        if (Math.abs(ratio - 1) < 0.04) break;
+        if (Math.abs(ratio - 1) < 0.07) break;
         scale *= Math.pow(ratio, 0.95);
       }
       finals.push(scale); finals.sort((a, b) => a - b); learned = finals[Math.floor(finals.length / 2)];

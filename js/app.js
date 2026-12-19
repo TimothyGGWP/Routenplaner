@@ -8,12 +8,13 @@
   };
   const DIFF_HINT = ['', '1 – nur Asphalt', '2 – fester Schotter / Feinsplitt', '3 – Schotter, Waldwege (typisch Gravel)', '4 – grob, Erde, holprig', '5 – sehr schwer: Sand, Matsch, Trail'];
 
-  const CFG = Object.assign({ brouter: 'https://brouter.de/brouter', concurrency: 2, candidates: 6 }, window.RP_CONFIG || {});
-  $('brouterUrl').value = CFG.brouter;
+  const CFG = Object.assign({ brouter: 'https://brouter.de/brouter', concurrency: 2, candidates: 6, profiles: { road: ['fastbike', 'fastbike-verylowtraffic', 'fastbike-verylowtraffic'], gravel: 'gravel' } }, window.RP_CONFIG || {});
+  const setUrl = () => { $('brouterUrl').value = CFG.brouter; $('profInfo').textContent = 'Profile: Rennrad ' + [...new Set(CFG.profiles.road)].join(' / ') + ' · Gravel ' + CFG.profiles.gravel; };
+  setUrl(); window.addEventListener('pageshow', setUrl); window.addEventListener('load', () => setTimeout(setUrl, 50));
   const S = { mode: 'road', pace: 'speed', goal: 'km', terrain: 'wavy', color: 'surf', start: null, variants: [], sel: 0, poiCats: new Set(['water', 'fuel']), poiMarkers: [], abort: null, hover: null };
 
   // ---------- Einstellungen speichern ----------
-  const FIELDS = ['km', 'hh', 'mm', 'bearing', 'traffic', 'sidepathRoad', 'maxDiff', 'maxAsphalt', 'sidepathGravel', 'profRoad', 'profGravel', 'speedRoad', 'speedGravel', 'watts', 'riderKg', 'bikeKg'];
+  const FIELDS = ['km', 'hh', 'mm', 'bearing', 'traffic', 'sidepathRoad', 'maxDiff', 'maxAsphalt', 'sidepathGravel', 'speedRoad', 'speedGravel', 'watts', 'riderKg', 'bikeKg'];
   function save() {
     try {
       const o = { mode: S.mode, pace: S.pace, goal: S.goal, terrain: S.terrain, poi: [...S.poiCats], start: S.start, f: {} };
@@ -122,9 +123,8 @@
 
   // ---------- Generieren ----------
   function profileName() {
-    if (S.mode === 'gravel') return $('profGravel').value.trim() || 'gravel';
-    const list = $('profRoad').value.split(',').map(s => s.trim());
-    return list[+$('traffic').value] || list[0] || 'fastbike';
+    if (S.mode === 'gravel') return CFG.profiles.gravel;
+    return CFG.profiles.road[+$('traffic').value] || CFG.profiles.road[0];
   }
   async function go() {
     if (S.abort) { S.abort.abort(); return; }
@@ -132,7 +132,7 @@
     S.abort = new AbortController();
     $('go').textContent = 'Abbrechen'; $('go').disabled = false;
     $('progress').style.color = ''; $('progress').textContent = 'Berechne …';
-    const base = $('brouterUrl').value.trim().replace(/\/$/, '');
+    const base = CFG.brouter.replace(/\/$/, '');
     const mode = S.mode, rider = getRider(mode), profile = profileName();
     const opts = {
       start: S.start, distanceKm: targetKm(), targetHours: S.goal === 'time' ? targetHours() : null, terrain: S.terrain, mode, profile,
